@@ -57,7 +57,7 @@
     }
     function close(){stop('',false,true);}
     function lost(reason){stop(reason,true,true);}
-    function init(r,c){if(role!=='none')stop('Подключение заменено.',false,false);role=r;room=c;slot=r==='host'?0:-1;slots=r==='host'?[0]:[];if(!root.FLAGHAUL_RELAY)startBus();state('connecting');pulse=setInterval(heartbeat,1100);}
+    function init(r,c,useLocal=true){if(role!=='none')stop('Подключение заменено.',false,false);role=r;room=c;slot=r==='host'?0:-1;slots=r==='host'?[0]:[];if(useLocal)startBus();state('connecting');pulse=setInterval(heartbeat,1100);}
     function send(t,o,skip=false){if(!t||t.dead||!t.ready)return false;
       try{if(skip&&t.buffer()>64000)return false;const s=typeof o==='string'?o:JSON.stringify(o);if(s.length>32768)return false;t.write(s);return true;}catch(_){drop(t);return false;}
     }
@@ -163,7 +163,7 @@
       if(c.open)ready(t);
     }
     function sign(r,c){
-      if(root.FLAGHAUL_RELAY)return relay(r,c);
+      if(root.FLAGHAUL_RELAY || root.GarageCloudRoom)return relay(r,c);
       if(typeof root.Peer!=='function')return Promise.reject(fail('Клиент поиска комнат не загружен. Доступно ручное подключение.'));
       init(r,c);if(r==='guest'){localMode='code';localAt=now()+2800;}const g=generation,pending=waitFor(r==='host'?12000:22000);
       try{
@@ -181,9 +181,13 @@
       }catch(e){lost(humanError(e));}return pending;
     }
     function relay(r,c){
-      init(r,c);const pending=waitFor(65000),g=generation,wires=new Map();
-      state('connecting','Связываемся с сервером комнат. Первый запуск может занять до минуты.');
-      try{const ws=socket=new root.WebSocket(root.FLAGHAUL_RELAY),post=m=>ws.send(JSON.stringify(m));
+      init(r,c,false);const pending=waitFor(65000),g=generation,wires=new Map();
+      state('connecting',root.FLAGHAUL_RELAY?'Связываемся с сервером комнат. Первый запуск может занять до минуты.':'Подключаемся к службе комнат…');
+      try{
+      const ws=socket=root.FLAGHAUL_RELAY
+        ? new root.WebSocket(root.FLAGHAUL_RELAY)
+        : new root.GarageCloudRoom();
+      const post=m=>ws.send(JSON.stringify(m));
       ws.onopen=()=>{if(g===generation){post({k:r,code:c});state('connecting',r==='host'?'Регистрируем комнату…':'Проверяем код и ждём подтверждения ведущего…')}};
       ws.onmessage=e=>{if(g!==generation)return;let m;try{m=JSON.parse(e.data)}catch{return}
         if(m.k==='error')return lost(m.m);

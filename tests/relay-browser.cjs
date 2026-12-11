@@ -1,6 +1,9 @@
-/* Browser regression for the WebSocket server; isolated profiles with direct WebRTC disabled. */
+/* Local relay: node tests/relay-browser.cjs
+ * Published default transport: HOSTED_GAME=1 node tests/relay-browser.cjs
+ * GAME_URL overrides the entry point, e.g. for staging.
+ */
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process'),{StringDecoder}=require('node:string_decoder'),assert=require('node:assert/strict');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const chooseChrome=()=>{
@@ -12,8 +15,12 @@ const chooseChrome=()=>{
 };
 // Install trivial capture wrappers before a possibly eager lobby is created.
 // The game receives its own unmodified transport, hooks and simulation object.
-function observe(){
-  window.RTCPeerConnection=undefined;window.BroadcastChannel=undefined;const qa=window.roomQA={net:null,sim:null,camera:null,hist:[],mineIDs:new Set(),oilIDs:new Set(),maxMine:0,maxOil:0};
+function observe(disableDirectTransport){
+  if(disableDirectTransport){
+    window.RTCPeerConnection=undefined;
+    window.BroadcastChannel=undefined;
+  }
+  const qa=window.roomQA={net:null,sim:null,camera:null,hist:[],mineIDs:new Set(),oilIDs:new Set(),maxMine:0,maxOil:0};
   for(const [name,target] of [['GarageNet','net'],['GarageSim','sim']]){
     const capture=obj=>{
       const create=obj.create;obj.create=function(...args){const result=create.apply(this,args);qa[target]=result;return result;};return obj;
@@ -69,7 +76,7 @@ class Tab {
     this.session=(await this.send('Target.attachToTarget',{targetId:tab.targetId,flatten:true})).sessionId;
     for(const domain of ['Page','Runtime','Network'])await this.send(domain+'.enable');
     await this.send('Emulation.setDeviceMetricsOverride',{width:768,height:540,deviceScaleFactor:1,mobile:false});
-    await this.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+observe.toString()+')()'});
+    await this.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+observe.toString()+')('+String(!hosted)+')'});
     const nav=await this.send('Page.navigate',{url});if(nav.errorText)throw Error('Navigation: '+nav.errorText);
     await this.wait("document.readyState==='complete' && typeof GarageNet==='object' && !!document.querySelector('#online')",'load lobby');
     if(!new URL(url).hash)await this.eval("document.querySelector('#online').click();true");
@@ -105,24 +112,55 @@ class Tab {
     try{fs.rmSync(this.dir,{recursive:true,force:true,maxRetries:4,retryDelay:90});}catch{}
   }
 }
-function camDist(st){return Math.hypot(st.cam.x-st.x,st.cam.z-st.z);}
-const live=process.env.GAME_URL||'http://127.0.0.1:8787/';
+const hosted=process.env.HOSTED_GAME==='1';
+const live=process.env.GAME_URL||(hosted?'https://temarmz.github.io/flaghaul-rc/':'http://127.0.0.1:8787/');
+
+async function copyInvitation(tab){
+  await tab.eval("document.querySelector('#net-share').click();true");
+  await tab.wait("!document.querySelector('#net-copy').hidden || document.querySelector('#network-status').textContent==='Скопировано.'",'copy room link');
+  const selected=await tab.eval(`(()=>{
+    const field=document.querySelector('#net-copy');
+    return field.hidden?'':field.value.slice(field.selectionStart,field.selectionEnd);
+  })()`);
+  if(selected)return selected;
+
+  // Paste from the actual clipboard with the browser's editing command. The
+  // shortcut does not grant sites clipboard-read permission or stub writeText.
+  await tab.eval(`(()=>{
+    const input=document.createElement('textarea');
+    input.id='qa-paste';
+    document.querySelector('dialog').append(input);
+    input.focus();
+  })()`);
+  await tab.send('Input.dispatchKeyEvent',{type:'keyDown',key:'v',code:'KeyV',windowsVirtualKeyCode:86,commands:['Paste']});
+  await tab.send('Input.dispatchKeyEvent',{type:'keyUp',key:'v',code:'KeyV',windowsVirtualKeyCode:86});
+  const pasted=await tab.eval("document.querySelector('#qa-paste').value");
+  await tab.eval("document.querySelector('#qa-paste').remove()");
+  assert(pasted,'copy must put an invitation on the clipboard');
+  return pasted;
+}
 async function run(){
 
  const tabs=[],bin=chooseChrome();
  try{
   const host=new Tab('host',bin),guest=new Tab('guest',bin);tabs.push(host,guest);
-  await host.open(process.env.HOST_GAME_URL||live);
+  if(hosted){
+    const entry=new URL(live);
+    assert(!entry.search&&!entry.hash,'hosted mode starts at the plain game URL');
+  }
+  await host.open(hosted?live:process.env.HOST_GAME_URL||live);
   await host.eval("document.querySelector('#net-host').click();true");
-  await host.wait("roomQA.net?.role==='host' && roomQA.net?.status==='lobby' && /^[A-Z0-9]{8}$/.test(document.querySelector('#net-room-output').textContent)",'published host room',24000);
+  await host.wait("roomQA.net?.role==='host' && roomQA.net?.status==='lobby' && /^[A-Z0-9]{8}$/.test(document.querySelector('#net-room-output').textContent)",'published host room',75000);
   const code=await host.eval("document.querySelector('#net-room-output').textContent");
-  await host.eval("document.querySelector('#net-share').click();true");
-  const fallback=await host.eval("document.querySelector('#net-copy').value");if(fallback)assert.equal(fallback,live+'#room='+code);
-  await guest.open(live+'#room='+code);
+  const invitation=new URL(await copyInvitation(host));
+  assert.equal(invitation.origin,new URL(live).origin,'guest opens the expected game host');
+  assert.equal(invitation.pathname,new URL(live).pathname,'invitation opens the game');
+  assert.equal(invitation.searchParams.get('roomServer'),new URL(live).searchParams.get('roomServer'),'server route matches the shared game');
+  await guest.open(invitation.href);
   assert.equal(await guest.eval("document.querySelector('#net-room').value"),code,'invitation autofills guest room code');
   await guest.eval("document.querySelector('#net-join').click();true");
-  await Promise.all([host.wait("roomQA.net?.count===2 && roomQA.net?.slot===0",'host + remote guest',26000),guest.wait("roomQA.net?.count===2 && roomQA.net?.slot===1",'guest registration',26000)]);
-  console.log('PASS isolated browsers joined without RTC.');
+  await Promise.all([host.wait("roomQA.net?.count===2 && roomQA.net?.slot===0",'host + remote guest',75000),guest.wait("roomQA.net?.count===2 && roomQA.net?.slot===1",'guest registration',75000)]);
+  console.log('PASS two isolated browsers joined from the copied invitation ('+(hosted?'default hosted transport':'direct WebRTC disabled')+').');
   await host.eval("document.querySelector('#network-host-start').click();true");
   await Promise.all(tabs.map(t=>t.wait("document.body.dataset.mode==='play' && roomQA.sim?.cars?.length===4",'shared hosted match',38000)));
   await guest.tap('KeyQ');
