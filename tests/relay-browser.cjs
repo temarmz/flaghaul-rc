@@ -112,10 +112,12 @@ async function run(){
  const tabs=[],bin=chooseChrome();
  try{
   const host=new Tab('host',bin),guest=new Tab('guest',bin);tabs.push(host,guest);
-  await host.open(live);
+  await host.open(process.env.HOST_GAME_URL||live);
   await host.eval("document.querySelector('#net-host').click();true");
   await host.wait("roomQA.net?.role==='host' && roomQA.net?.status==='lobby' && /^[A-Z0-9]{8}$/.test(document.querySelector('#net-room-output').textContent)",'published host room',24000);
   const code=await host.eval("document.querySelector('#net-room-output').textContent");
+  await host.eval("document.querySelector('#net-share').click();true");
+  const fallback=await host.eval("document.querySelector('#net-copy').value");if(fallback)assert.equal(fallback,live+'#room='+code);
   await guest.open(live+'#room='+code);
   assert.equal(await guest.eval("document.querySelector('#net-room').value"),code,'invitation autofills guest room code');
   await guest.eval("document.querySelector('#net-join').click();true");

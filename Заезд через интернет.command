@@ -34,7 +34,9 @@ for i in {1..25}; do
 done
 [[ -n "$ready" ]] || { echo 'Временный сервер недоступен. Проверь интернет.'; exit 1; }
 url="https://temarmz.github.io/flaghaul-rc/?roomServer=$host"
-echo "$url"
+localUrl="http://127.0.0.1:$(cat "$temp/port")/?inviteServer=$host"
+echo "Для ведущего: $localUrl"
+echo "Для гостей: $url"
 echo 'Открой ссылку → По сети → Создать комнату → Скопировать приглашение. Отправь приглашение другу.'
-[[ "${FLAGHAUL_NO_OPEN:-}" = 1 ]] || open "$url"
+[[ "${FLAGHAUL_NO_OPEN:-}" = 1 ]] || open "$localUrl"
 wait "$tunnel"

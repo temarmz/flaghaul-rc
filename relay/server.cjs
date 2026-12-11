@@ -11,7 +11,7 @@ const server=http.createServer((req,res)=>{
  if(!mime[path.extname(f)])return res.writeHead(404).end();
  res.setHeader('content-type',mime[path.extname(f)]);fs.createReadStream(f).on('error',()=>res.writeHead(404).end()).pipe(res);
 });
-const wss=new WebSocketServer({noServer:true,maxPayload:48000}), rooms=new Map();
+const wss=new WebSocketServer({noServer:true,maxPayload:48000,perMessageDeflate:{threshold:300,concurrencyLimit:8}}), rooms=new Map();
 server.on('upgrade',(req,socket,head)=>{
  let origin;try{origin=new URL(req.headers.origin)}catch{return socket.destroy()}
  if(req.url!=='/rooms'||wss.clients.size>=400||!(origin.host===req.headers.host||origin.origin==='https://temarmz.github.io'))return socket.destroy();

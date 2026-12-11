@@ -94,6 +94,7 @@
       }
       let a;try{a=JSON.parse(raw);}catch(_){return;}if(!obj(a)||typeof a.k!=='string')return;
       t.last=ts;t.probe=0;
+      if(a.k==='seen'&&role==='host'&&socket&&t.slot>0&&a.n===t.inFlight){t.inFlight=0;if(t.nextSnap){const next=t.nextSnap;t.nextSnap=null;pace(t,next[0],next[1]);}return;}
       if(a.k==='ping'){send(t,{k:'pong'});return;}if(a.k==='pong')return;
       if(role==='host'){
         if(t.slot>0&&a.k==='hello'){
@@ -121,7 +122,7 @@
         if(slot<0){if(a.k!=='welcome'||a.v!==V||a.r!==room||!Number.isInteger(a.i)||a.i<1||a.i>3||!safeRoster(a.s)||!a.s.includes(a.i))return;
           slot=a.i;slots=a.s.slice();state('connected');settle();return;}
         if(a.k==='roster'&&safeRoster(a.s)&&a.s.includes(slot)){slots=a.s.slice();state('connected');}
-        if(a.k==='snap'&&number(a.n)&&a.n>snapshotSeq&&obj(a.d)){snapshotSeq=a.n;invoke('onSnapshot',a.d);}
+        if(a.k==='snap'&&number(a.n)&&a.n>snapshotSeq&&obj(a.d)){snapshotSeq=a.n;if(socket)send(t,{k:'seen',n:a.n});invoke('onSnapshot',a.d);}
       }
     }
     function bind(o,isGuest){
@@ -229,10 +230,16 @@
       if(!edge&&ts-lastInput<40)return false;
       if(send(main,{k:'input',n:++seq,d},!edge)){lastSent=d;lastInput=ts;return true;}return false;
     }
+    function pace(t,raw,n){
+      if(!socket)return send(t,raw,true);
+      // A slow relay must not queue old positions ahead of the latest world state.
+      if(t.inFlight){t.nextSnap=[raw,n];return;}
+      if(send(t,raw)){t.inFlight=n;}
+    }
     function broadcast(s){
       if(role!=='host'||!obj(s))return false;
       let raw;try{raw=JSON.stringify({k:'snap',n:++seq,d:s});}catch(_){return false;}if(raw.length>32768)return false;
-      cachedSnap=raw;for(const t of links)if(t.slot>0)send(t,raw,true);return true;
+      cachedSnap=raw;for(const t of links)if(t.slot>0)pace(t,raw,seq);return true;
     }
     // No registration service is necessary for this path. One offer belongs to exactly one guest.
     function rtc(){

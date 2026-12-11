@@ -18,7 +18,7 @@ q('#dialog-actions button').id='network-host-start';q('#net-room').value=invite;
 q('#net-host').onclick=()=>action('#net-host',async c=>{channel='code';await c.host()});
 q('#net-join').onclick=()=>action('#net-join',async c=>{channel='code';await c.join(q('#net-room').value)});
 q('#net-room').onkeydown=e=>{if(e.key==='Enter')q('#net-join').click()};
-q('#net-share').onclick=()=>{const addr=location.protocol==='file:'?net.room:location.href.split('#')[0]+'#room='+net.room;copy(addr,q('#net-copy'))};
+q('#net-share').onclick=()=>{let base=location.href.split('#')[0];const publicHost=new URLSearchParams(location.search).get('inviteServer')||'';if(location.hostname==='127.0.0.1'&&/^[a-z0-9-]+\.app\.lhr\.life$/.test(publicHost))base='https://temarmz.github.io/flaghaul-rc/?roomServer='+publicHost;const addr=location.protocol==='file:'?net.room:base+'#room='+net.room;copy(addr,q('#net-copy'))};
 for(const role of ['host','guest'])q('#net-as-'+role).onclick=()=>{q('#net-host-guide').hidden=role!=='host';q('#net-guest-guide').hidden=role!=='guest'};
 for(const kind of ['offer','answer']){const field=q('#net-'+kind+'-out'),btn=q('#net-copy-'+kind);btn.disabled=true;btn.onclick=()=>copy(field.value,field)}
 q('#net-offer').onclick=()=>action('#net-offer',async c=>{if(c.role==='none')channel='manual';q('#net-offer-out').value=await c.makeOffer();q('#net-copy-offer').disabled=false;info.message='Отправь приглашение гостю. В течение двух минут вставь его ответ ниже.'});
