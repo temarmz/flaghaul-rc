@@ -5,6 +5,18 @@
   const fields=['jump','mine','oil','recover'], clamp=x=>Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;
   const now=()=>Date.now(), obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
   const number=n=>Number.isSafeInteger(n)&&n>=0, fail=s=>new Error(s);
+  // The field order is negotiated at join so already-open tabs keep the object format.
+  const poseFields='id x y z yaw pitch roll steer speed wheelSpin vx vz vy boost mineCd oilCd grounded boosting surface wheelY yawV vPitch vRoll air airImpact skid skidDir grip boostTime padIndex jumpDelay'.split(' ');
+  function unpackWorld(packet) {
+    if(packet.pose!==1)return packet.d;
+    const rows=packet.d.cars;
+    if(!Array.isArray(rows)||rows.length!==4||!rows.every(row=>Array.isArray(row)&&row.length===poseFields.length))return null;
+    return {...packet.d,cars:rows.map(row=>{
+      const car={};
+      poseFields.forEach((key,i)=>{car[key]=row[i]});
+      return car;
+    })};
+  }
   function random(n){const a=new Uint8Array(n);root.crypto.getRandomValues(a);return Array.from(a,x=>ALPHA[x%ALPHA.length]).join('');}
   function code(s){const txt=String(s||'').trim(),m=txt.match(/[#?&]room=([A-Z0-9]+)/i);return (m?m[1]:txt).replace(/[\s-]/g,'').toUpperCase();}
   const validCode=s=>typeof s==='string'&&s.length===8&&Array.from(s).every(c=>ALPHA.includes(c));
@@ -32,11 +44,11 @@
   }
   function create(hooks){
     hooks=hooks||{};let role='none',slot=-1,room='',slots=[],status='closed',message='',generation=0;
-    let socket=null;let peer=null,pulse=0,promiseState=null,main=null,manualGuest=null,reconnectAt=0,reconnecting=false,signalReady=false;
+    let appliedAt=0;let socket=null;let peer=null,pulse=0,promiseState=null,main=null,manualGuest=null,reconnectAt=0,reconnecting=false,signalReady=false;
     let bus=null,addr='',localLinks=new Map(),localMode='',localAuth='',localAt=0;
     let clocks=[],links=new Set(),offers=new Map(),seq=0,snapshotSeq=-1,cachedSnap=null,lastInput=0,lastSent=null;
     const api={host,join,close,makeOffer,answerOffer,acceptAnswer,inputs,broadcast,sendInput,
-      get role(){return role},get room(){return room},get slot(){return slot},get count(){return slots.length},get slots(){return slots.slice()},get status(){return status}};
+      get appliedAt(){return appliedAt},get role(){return role},get room(){return room},get slot(){return slot},get count(){return slots.length},get slots(){return slots.slice()},get status(){return status}};
     const info=()=>({role,slot,room,count:slots.length,slots:slots.slice(),status,message});
     const invoke=(name,arg)=>{if(typeof hooks[name]==='function')hooks[name](arg);};
     function state(s,m=''){status=s;message=m;invoke('onState',info());}
@@ -51,7 +63,7 @@
       if(socket){socket.onclose=socket.onerror=socket.onmessage=null;socket.close();socket=null;}if(bus)try{bus.close()}catch(_){}bus=null;addr='';localMode='';localAuth='';localAt=0;localLinks.clear();
       for(const p of offers.values())try{p.pc.close()}catch(_){}offers.clear();if(manualGuest){try{manualGuest.close()}catch(_){}manualGuest=null;}
       if(peer){const p=peer;peer=null;try{p.destroy()}catch(_){}}
-      role='none';slot=-1;slots=[];room='';main=null;lastInput=0;lastSent=null;seq=0;cachedSnap=null;snapshotSeq=-1;reconnectAt=0;reconnecting=false;signalReady=false;
+      appliedAt=0;role='none';slot=-1;slots=[];room='';main=null;lastInput=0;lastSent=null;seq=0;cachedSnap=null;snapshotSeq=-1;reconnectAt=0;reconnecting=false;signalReady=false;
       if(announce)state(asError?'error':'closed',why||'');else {status='closed';message='';}
       if(asError&&wasOpen)invoke('onClose',why);
     }
@@ -94,7 +106,11 @@
       }
       let a;try{a=JSON.parse(raw);}catch(_){return;}if(!obj(a)||typeof a.k!=='string')return;
       t.last=ts;t.probe=0;
-      if(a.k==='seen'&&role==='host'&&socket&&t.slot>0&&a.n===t.inFlight){t.inFlight=0;if(t.nextSnap){const next=t.nextSnap;t.nextSnap=null;pace(t,next[0],next[1]);}return;}
+      if(a.k==='seen'&&role==='host'&&socket&&t.pendingFrames?.includes(a.n)){
+        t.pendingFrames.splice(0,t.pendingFrames.indexOf(a.n)+1);
+        if(t.nextSnap){const [raw,n]=t.nextSnap;t.nextSnap=null;pace(t,raw,n);}
+        return;
+      }
       if(a.k==='ping'){send(t,{k:'pong'});return;}if(a.k==='pong')return;
       if(role==='host'){
         if(t.slot>0&&a.k==='hello'){
@@ -110,19 +126,19 @@
           const occupied=sorted(links),free=[1,2,3].find(n=>!occupied.includes(n));
           if(!free){reject(t,'Комната заполнена: уже играют четыре человека.');return;}
           if(t.offerId){const p=offers.get(t.offerId);if(p){offers.delete(t.offerId);if(p.link)drop(p.link);else p.pc.close();}}
-          t.slot=free;t.welcomedAt=ts;t.lastInput=0;t.seq=-1;t.control=input(null);t.edge={};
+          t.packedPoses=a.pose===1;t.slot=free;t.welcomedAt=ts;t.lastInput=0;t.seq=-1;t.control=input(null);t.edge={};
           send(t,{k:'welcome',v:V,r:room,i:free,s:sorted(links)});roster();if(cachedSnap)send(t,cachedSnap,true);return;
         }
         // Every identity, trap, score and timestamp is determined by the host. A client only supplies controls.
         if(a.k!=='input'||!number(a.n)||a.n<=t.seq||!obj(a.d))return;
-        t.seq=a.n;t.lastInput=ts;const next=input(a.d);
+        t.seq=a.n;t.clientTime=number(a.ms)?a.ms:0;t.lastInput=ts;const next=input(a.d);
         for(const f of fields)if(next[f]&&!t.control[f])t.edge[f]=true;t.control=next;
       }else if(role==='guest'&&main===t){
         if(a.k==='no'){drop(t,typeof a.m==='string'?a.m.slice(0,170):'Вход отклонён.');return;}
         if(slot<0){if(a.k!=='welcome'||a.v!==V||a.r!==room||!Number.isInteger(a.i)||a.i<1||a.i>3||!safeRoster(a.s)||!a.s.includes(a.i))return;
           slot=a.i;slots=a.s.slice();state('connected');settle();return;}
         if(a.k==='roster'&&safeRoster(a.s)&&a.s.includes(slot)){slots=a.s.slice();state('connected');}
-        if(a.k==='snap'&&number(a.n)&&a.n>snapshotSeq&&obj(a.d)){snapshotSeq=a.n;if(socket)send(t,{k:'seen',n:a.n});invoke('onSnapshot',a.d);}
+        if(a.k==='snap'&&number(a.n)&&a.n>snapshotSeq&&obj(a.d)){snapshotSeq=a.n;appliedAt=Number.isFinite(a.applied?.[slot])?a.applied[slot]:0;if(socket)send(t,{k:'seen',n:a.n});const world=unpackWorld(a);if(world)invoke('onSnapshot',world);}
       }
     }
     function bind(o,isGuest){
@@ -155,7 +171,7 @@
     function localPost(k,b,d,i){if(bus)try{bus.postMessage({a:addr,b,k,d,i});}catch(_){}}
     function localWire(remote,isGuest){const l=bind({write:s=>localPost('bytes',remote,s),buffer:()=>0,end:()=>{localLinks.delete(remote);localPost('bye',remote);}},isGuest);
       if(l){localLinks.set(remote,l);if(!isGuest)ready(l);}return l;}
-    function ready(t){if(!t||t.dead||t.ready)return;t.ready=true;t.last=t.born=now();if(role==='guest'&&t===main)send(t,{k:'hello',v:V,r:room});}
+    function ready(t){if(!t||t.dead||t.ready)return;t.ready=true;t.last=t.born=now();if(role==='guest'&&t===main)send(t,{k:'hello',v:V,r:room,pose:1});}
     function peerLink(c,isGuest){
       if(c.serialization!=='raw'||c.label!==LABEL){c.close();return;}
       const t=bind({write:s=>c.send(s),buffer:()=>c.dataChannel?c.dataChannel.bufferedAmount:0,end:()=>c.close()},isGuest);if(!t)return;
@@ -215,7 +231,7 @@
           else if(ts-t.probe>24000){drop(t,'Связь долго не отвечает. Проверь соединение и войди снова.');continue;}
         }
         if(t.ready){
-          if(role==='guest'&&slot<0&&t===main)send(t,{k:'hello',v:V,r:room});
+          if(role==='guest'&&slot<0&&t===main)send(t,{k:'hello',v:V,r:room,pose:1});
           else send(t,{k:'ping'},true);
         }
       }
@@ -224,26 +240,41 @@
     }
     function inputs(){
       const out={};if(role!=='host')return out;const ts=now();
-      for(const t of links){if(t.slot<1||t.dead||t.blocked)continue;const d=ts-t.lastInput<750?Object.assign({},t.control):input(null);
+      for(const t of links){if(t.slot<1||t.dead||t.blocked)continue;t.applied=t.clientTime?t.clientTime+Math.min(750,ts-t.lastInput):0;const d=ts-t.lastInput<750?Object.assign({},t.control):input(null);
         if(ts-t.lastInput<750)for(const f of fields)d[f]=d[f]||!!t.edge[f];t.edge={};out[t.slot]=d;
       }return out;
     }
     function sendInput(raw){
       if(role!=='guest'||slot<1||!main)return false;
-      const d=input(raw),ts=now(),edge=!lastSent||fields.some(f=>d[f]!==lastSent[f])||lastSent.brake!==d.brake;
-      if(!edge&&ts-lastInput<40)return false;
-      if(send(main,{k:'input',n:++seq,d},!edge)){lastSent=d;lastInput=ts;return true;}return false;
+      const d=input(raw),ts=now(),edge=!lastSent||fields.some(f=>d[f]!==lastSent[f])||lastSent.brake!==d.brake||lastSent.steer!==d.steer||lastSent.throttle!==d.throttle;
+      if(!edge&&ts-lastInput<100)return false;
+      if(send(main,{k:'input',n:++seq,ms:Math.round(root.performance?.now()||0),d},!edge)){lastSent=d;lastInput=ts;return true;}return false;
     }
     function pace(t,raw,n){
       if(!socket)return send(t,raw,true);
-      // A slow relay must not queue old positions ahead of the latest world state.
-      if(t.inFlight){t.nextSnap=[raw,n];return;}
-      if(send(t,raw)){t.inFlight=n;}
+      // Pipeline across the round trip, but retain only the latest unsent frame.
+      const pending=t.pendingFrames||(t.pendingFrames=[]);
+      if(pending.length>=8){t.nextSnap=[raw,n];return;}
+      if(send(t,raw))pending.push(n);
     }
     function broadcast(s){
       if(role!=='host'||!obj(s))return false;
-      let raw;try{raw=JSON.stringify({k:'snap',n:++seq,d:s});}catch(_){return false;}if(raw.length>32768)return false;
-      cachedSnap=raw;for(const t of links)if(t.slot>0)pace(t,raw,seq);return true;
+      const pilots=[...links].filter(t=>t.slot>0);
+      const applied=Object.fromEntries(pilots.map(t=>[t.slot,t.applied||0]));
+      const frame={k:'snap',n:++seq,applied,d:s};
+      try{
+        const raw=JSON.stringify(frame);
+        if(raw.length>32768)return false;
+        cachedSnap=raw;
+        let compact;
+        for(const t of pilots){
+          if(t.packedPoses && /^race[23]$/.test(s.kind) && s.cars?.length===4){
+            compact??=JSON.stringify({...frame,pose:1,d:{...s,cars:s.cars.map(c=>poseFields.map(key=>c[key]))}});
+            pace(t,compact,seq);
+          }else pace(t,raw,seq);
+        }
+        return true;
+      }catch{return false;}
     }
     // No registration service is necessary for this path. One offer belongs to exactly one guest.
     function rtc(){

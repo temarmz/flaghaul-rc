@@ -16,11 +16,13 @@
     const surf = (x,z) => arena.surface ? arena.surface(x,z) : "concrete";
     const bx=arena.bounds.x, bz=arena.bounds.z, obstacles=arena.obstacles||[];
     const pads=arena.pads||[];
-    const sim = {cars:[], scores:[0,0,0,0], hazards:[], flag:{x:0,z:0}, owner:-1, hold:0, protection:0, winner:-1, time:0, events:[], step, reset, recover};
+    const sim = {cars:[], scores:[0,0,0,0], hazards:[], flag:{x:0,z:0}, owner:-1, hold:0, protection:0, winner:-1, time:0, events:[], step, reset, recover, previewDrive};
     let debt=0, contacts=new Float64Array(16), nextHazard=1, humanMask=1;
     const held=new Uint8Array(4), queued=new Uint8Array(4);
     const edgeBits=i=>(i.jump?1:0)|(i.mine?2:0)|(i.oil?4:0);
+    let previewing=false;
     function event(type, car, from, strength) {
+      if(previewing)return;
       if(sim.events.length > 200) sim.events.splice(0,100);
       sim.events.push({type,car,from:from===undefined?-1:from,strength:strength||0});
     }
@@ -210,6 +212,15 @@
       const weapon=botWeapon(c);
       return {throttle,steer:clamp(error*1.7,-1,1),mine:weapon===1,oil:weapon===2,
         jump:hop,brake:Math.abs(error)>1.3&&c.speed>8};
+    }
+    // Advance a detached guest truck against the same terrain and chassis physics.
+    // Contacts with other trucks, jumps, traps and pickups wait for the host.
+    function previewDrive(car,input,seconds) {
+      const motion={throttle:input.throttle,steer:input.steer,brake:input.brake};
+      previewing=true;
+      try {
+        for(let left=Math.min(.28,seconds); left>1e-6; left-=H) drive(car,motion,Math.min(H,left));
+      } finally {previewing=false;}
     }
     function drive(c,input,dt){
       const ps=c.pitch,rs=c.roll,theta=c.yaw,cs=Math.cos(theta),sn=Math.sin(theta);
