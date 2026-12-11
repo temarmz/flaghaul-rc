@@ -32,7 +32,7 @@
   }
   function create(hooks){
     hooks=hooks||{};let role='none',slot=-1,room='',slots=[],status='closed',message='',generation=0;
-    let peer=null,pulse=0,promiseState=null,main=null,manualGuest=null,reconnectAt=0,reconnecting=false,signalReady=false;
+    let socket=null;let peer=null,pulse=0,promiseState=null,main=null,manualGuest=null,reconnectAt=0,reconnecting=false,signalReady=false;
     let bus=null,addr='',localLinks=new Map(),localMode='',localAuth='',localAt=0;
     let clocks=[],links=new Set(),offers=new Map(),seq=0,snapshotSeq=-1,cachedSnap=null,lastInput=0,lastSent=null;
     const api={host,join,close,makeOffer,answerOffer,acceptAnswer,inputs,broadcast,sendInput,
@@ -42,13 +42,13 @@
     function state(s,m=''){status=s;message=m;invoke('onState',info());}
     function timer(fn,ms){const g=generation,k=setTimeout(()=>{if(g===generation)fn();},ms);clocks.push(k);return k;}
     function settle(error){if(!promiseState)return;const p=promiseState;promiseState=null;clearTimeout(p.timer);if(error)p.reject(fail(error));else p.resolve(info());}
-    function waitFor(ms){return new Promise((resolve,reject)=>{promiseState={resolve,reject,timer:timer(()=>lost('Время ожидания истекло. Проверь код или попробуй ручное подключение.'),ms)};});}
+    function waitFor(ms){return new Promise((resolve,reject)=>{promiseState={resolve,reject,timer:timer(()=>lost('Связь не установлена вовремя. Проверь, что у обоих открыта игра и код совпадает.'),ms)};});}
     function stop(why,asError,announce){
       const wasOpen=(role==='guest'&&slot>=1)||(role==='host'&&status!=='connecting');generation++;
       if(promiseState)settle(why||'Подключение отменено.');
       for(const q of clocks)clearTimeout(q);clocks=[];clearInterval(pulse);pulse=0;
       const keep=Array.from(links);links.clear();for(const t of keep){t.dead=true;clearTimeout(t.flush);t.deferred=null;try{t.end()}catch(_){}}
-      if(bus)try{bus.close()}catch(_){}bus=null;addr='';localMode='';localAuth='';localAt=0;localLinks.clear();
+      if(socket){socket.onclose=socket.onerror=socket.onmessage=null;socket.close();socket=null;}if(bus)try{bus.close()}catch(_){}bus=null;addr='';localMode='';localAuth='';localAt=0;localLinks.clear();
       for(const p of offers.values())try{p.pc.close()}catch(_){}offers.clear();if(manualGuest){try{manualGuest.close()}catch(_){}manualGuest=null;}
       if(peer){const p=peer;peer=null;try{p.destroy()}catch(_){}}
       role='none';slot=-1;slots=[];room='';main=null;lastInput=0;lastSent=null;seq=0;cachedSnap=null;snapshotSeq=-1;reconnectAt=0;reconnecting=false;signalReady=false;
@@ -57,7 +57,7 @@
     }
     function close(){stop('',false,true);}
     function lost(reason){stop(reason,true,true);}
-    function init(r,c){if(role!=='none')stop('Подключение заменено.',false,false);role=r;room=c;slot=r==='host'?0:-1;slots=r==='host'?[0]:[];startBus();state('connecting');pulse=setInterval(heartbeat,1100);}
+    function init(r,c){if(role!=='none')stop('Подключение заменено.',false,false);role=r;room=c;slot=r==='host'?0:-1;slots=r==='host'?[0]:[];if(!root.FLAGHAUL_RELAY)startBus();state('connecting');pulse=setInterval(heartbeat,1100);}
     function send(t,o,skip=false){if(!t||t.dead||!t.ready)return false;
       try{if(skip&&t.buffer()>64000)return false;const s=typeof o==='string'?o:JSON.stringify(o);if(s.length>32768)return false;t.write(s);return true;}catch(_){drop(t);return false;}
     }
@@ -162,6 +162,7 @@
       if(c.open)ready(t);
     }
     function sign(r,c){
+      if(root.FLAGHAUL_RELAY)return relay(r,c);
       if(typeof root.Peer!=='function')return Promise.reject(fail('Клиент поиска комнат не загружен. Доступно ручное подключение.'));
       init(r,c);if(r==='guest'){localMode='code';localAt=now()+2800;}const g=generation,pending=waitFor(r==='host'?12000:22000);
       try{
@@ -177,6 +178,22 @@
         p.on('error',e=>{if(g!==generation)return;if(promiseState)lost(humanError(e));else if(role==='host'){reconnecting=false;reconnectAt=now()+5000;state('warning','Сервис поиска комнат недоступен. Текущие соединения продолжают работать.');}else if(slot<1)lost(humanError(e));});
         p.on('close',()=>{if(g===generation&&role!=='none')lost('Сетевая сессия закрыта.');});
       }catch(e){lost(humanError(e));}return pending;
+    }
+    function relay(r,c){
+      init(r,c);const pending=waitFor(65000),g=generation,wires=new Map();
+      state('connecting','Связываемся с сервером комнат. Первый запуск может занять до минуты.');
+      try{const ws=socket=new root.WebSocket(root.FLAGHAUL_RELAY),post=m=>ws.send(JSON.stringify(m));
+      ws.onopen=()=>{if(g===generation){post({k:r,code:c});state('connecting',r==='host'?'Регистрируем комнату…':'Проверяем код и ждём подтверждения ведущего…')}};
+      ws.onmessage=e=>{if(g!==generation)return;let m;try{m=JSON.parse(e.data)}catch{return}
+        if(m.k==='error')return lost(m.m);
+        if(m.k==='online'&&r==='host'){signalReady=true;roster();settle();return}
+        if(m.k==='peer'){const id=m.id,t=bind({write:d=>post({k:'data',id,d}),buffer:()=>ws.bufferedAmount,end:()=>{wires.delete(id);if(r==='host'&&ws.readyState===1)post({k:'kick',id})}},r==='guest');if(t){wires.set(id,t);ready(t)}}
+        if(m.k==='data'&&wires.has(m.id))receive(wires.get(m.id),m.d);
+        if(m.k==='left'&&wires.has(m.id))drop(wires.get(m.id));
+      };
+      ws.onerror=()=>{if(g===generation)lost('Не удалось связаться с сервером комнат. Проверь интернет и повтори вход.')};
+      ws.onclose=()=>{if(g===generation)lost(r==='guest'?'Комната закрылась или связь с сервером потеряна.':'Связь с сервером комнат потеряна.')};
+      }catch{lost('Не удалось открыть серверное соединение.')}return pending;
     }
     function host(){return sign('host',random(8));}
     function join(raw){const c=code(raw);return validCode(c)?sign('guest',c):Promise.reject(fail('Код комнаты состоит из 8 латинских букв и цифр.'));}

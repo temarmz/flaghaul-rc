@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: flaghaul-rc-rooms
+    runtime: node
+    plan: free
+    buildCommand: npm ci --prefix relay --omit=dev
+    startCommand: node relay/server.cjs
+    healthCheckPath: /health
