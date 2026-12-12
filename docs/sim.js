@@ -28,8 +28,8 @@
       sim.events.push(e);return e;
     }
     function makeCar(id) {
-      const [x,z]=HOME[id], yaw=Math.atan2(-x,-z), y=floor(x,z);
-      return {id,x,z,y,yaw,pitch:0,roll:0,steer:0,speed:0,wheelSpin:0,
+      const grid=arena.grid?.[id], [x,z]=grid?[grid.x,grid.z]:HOME[id], yaw=grid?grid.yaw:Math.atan2(-x,-z), y=floor(x,z);
+      return {id,x,z,y,yaw,gatesPassed:0,pitch:0,roll:0,steer:0,speed:0,wheelSpin:0,
         wheelY:[R,R,R,R],vx:0,vz:0,vy:0,grounded:true,boost:0,boosting:false,boostTime:0,boostCharges:0,cannonReady:false,aimTarget:-1,turretYaw:yaw,jumpLift:0,
         vPitch:0,vRoll:0,yawV:0,air:0,jumpDelay:0,impactDelay:0,mineCd:0,oilCd:0,skid:0,skidDir:1,repick:0,weaponGap:0,
         evadeDir:1,evadePhase:id*1.72,aiJump:0,aiDelay:.32+id*.20,reverseFor:0,
@@ -236,7 +236,8 @@
       if(!best) return false;
       c.x=best.x;c.z=best.z;c.y=best.h+.16;
       c.vx=c.vz=c.vy=c.vPitch=c.vRoll=c.pitch=c.roll=c.yawV=c.speed=0;
-      c.yaw=Math.atan2(-c.x,-c.z); c.grounded=false;c.air=0;c.stuckTime=0;
+      const next=arena.gates?.[(c.gatesPassed+1)%arena.gates.length]||arena.spawn||{x:0,z:0};
+      c.yaw=Math.atan2(next.x-c.x,next.z-c.z); c.grounded=false;c.air=0;c.stuckTime=0;
       c.recoveryDelay=2;return true;
     }
     // Visit the ramp toe or the tunnel mouth when a straight chase would put
@@ -293,7 +294,14 @@
       const id=c.id, t=sim.time, owner=sim.owner;
       if(t<c.aiDelay) return EMPTY;
       let tx=sim.flag.x,tz=sim.flag.z,targetSpeed=12.4+id*.26, dist,hop=false,avoid=.96;
-      if(owner===id) {
+      if(arena.gates){
+        const gate=arena.gates[(c.gatesPassed+1)%arena.gates.length];
+        const along=(c.x-gate.x)*gate.dx+(c.z-gate.z)*gate.dz;
+        const behind=along>=0?-5:2;
+        const lane=(id-2)*1.3;
+        tx=gate.x+gate.dx*behind+gate.dz*lane;tz=gate.z+gate.dz*behind-gate.dx*lane;
+        targetSpeed=15.4+id*.23;
+      }else if(owner===id) {
         const rx=bx*.73, rz=bz*.72;
         const theta=Math.hypot(c.x,c.z)>2.6 ? Math.atan2(c.z/rz,c.x/rx) : c.evadePhase;
         c.evadePhase=theta;
@@ -335,7 +343,7 @@
       }
       // Pick up useful equipment along the route without abandoning a close tackle.
       let detour=null;
-      if(owner===id||distance(c,sim.flag)>12){
+      if(arena.gates||owner===id||distance(c,sim.flag)>12){
         let allowance=4.2;
         const routeLength=Math.hypot(tx-c.x,tz-c.z);
         for(const p of sim.pickups){
@@ -427,8 +435,8 @@
       c.surface=surf(c.x,c.z,c.y);
       const grip=(c.surface==='gravel'? .74:c.surface==='wood'?.91:c.surface==='rubber'?1.09:1);
       const forwardBefore=fwd;
-      const cap=c.boosting?22.5:15.9;
-      let driveForce=throttle>=0?throttle*(c.boosting?29:19):throttle*(fwd>1?31:12);
+      const cap=c.boosting?24.3:17.5;
+      let driveForce=throttle>=0?throttle*(c.boosting?31:20.8):throttle*(fwd>1?31:12);
       if(fwd<-.6 && throttle>.1)driveForce*=1.33;
       if((fwd>cap&&driveForce>0)||(fwd< -6.5&&driveForce<0))driveForce=0;
       if(fwd>cap-.2 && driveForce>0)driveForce*=clamp((cap-fwd)*3,0,1);
@@ -561,6 +569,21 @@
         changeOwner(sim.owner===a.id?b.id:a.id);
       }
     }
+    const previousPosition=new Float64Array(8);
+    function circuitProgress(c,oldX,oldZ){
+      const gates=arena.gates,count=gates.length,gate=gates[(c.gatesPassed+1)%count];
+      const prev=gates[c.gatesPassed%count];
+      const before=(oldX-gate.x)*gate.dx+(oldZ-gate.z)*gate.dz;
+      const after=(c.x-gate.x)*gate.dx+(c.z-gate.z)*gate.dz;
+      if(before<=0&&after>0&&Math.abs((c.x-gate.x)*gate.dz-(c.z-gate.z)*gate.dx)<=arena.width+1){
+        c.gatesPassed++;sim.scores[c.id]=c.gatesPassed/count;
+        if(c.gatesPassed===3*count&&sim.winner<0){sim.winner=c.id;event('win',c.id);}
+      }else{
+        const dx=gate.x-prev.x,dz=gate.z-prev.z;
+        const fraction=clamp(((c.x-prev.x)*dx+(c.z-prev.z)*dz)/(dx*dx+dz*dz),0,.995);
+        sim.scores[c.id]=(c.gatesPassed+fraction)/count;
+      }
+    }
     function tick(actions){
       if(sim.winner!==-1)return;
       sim.time+=H; const prior=sim.owner;
@@ -573,12 +596,14 @@
           const bits=queued[c.id];queued[c.id]=0;
           action=Object.assign({},actions[c.id],{jumpPress:!!(bits&1),mine:!!(bits&2),oil:!!(bits&4),boostUse:!!(bits&8),fire:!!(bits&16)});
         }else action=bot(c,H);
+        if(arena.gates){previousPosition[c.id*2]=c.x;previousPosition[c.id*2+1]=c.z;}
         drive(c,action,H);if(action.fire)firing|=1<<c.id;
       }
       hazards(H);
       advanceShots(H);
       for(let i=0;i<4;i++)for(let j=i+1;j<4;j++)collide(sim.cars[i],sim.cars[j]);
-      if(sim.owner===-1){
+      if(arena.gates)for(const c of sim.cars)circuitProgress(c,previousPosition[c.id*2],previousPosition[c.id*2+1]);
+      if(!arena.gates&&sim.owner===-1){
         let near=1.66, pick=-1;
         for(const c of sim.cars){
           const d=distance(c,sim.flag);

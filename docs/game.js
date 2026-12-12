@@ -1,5 +1,49 @@
 (()=>{'use strict';
 const $=s=>document.querySelector(s), A=window.GarageAudio;
+const arenas={flag:window.GarageArena,circuit:window.GarageCircuit};
+let level='flag',GarageArena=arenas.flag,trackView;
+const courseCache=new Map();
+const introLength=4.8;
+function race(){return GarageArena===arenas.circuit;}
+function selectLevel(name){
+ level=name;
+ for(const b of document.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',String(b.dataset.level===name));
+ $('.arena-tag strong').textContent=name==='circuit'?'Портовое кольцо':'Мастерская';
+}
+function menuStep(car){
+ $('#level-step').hidden=car;$('#car-step').hidden=!car;
+ (car?$('#start'):$('[data-level][aria-pressed=true]')).focus();
+}
+function loadCourse(){
+ GarageArena=arenas[level];
+ let view=courseCache.get(level);
+ if(view===trackView&&view)return;
+ if(trackView)scene.remove(trackView.group);
+ if(!view){
+   const group=new THREE.Scene();
+   const environment=GarageArena.build(THREE,group);
+   view={group,environment,traps:GarageHazards.create(THREE,group,GarageArena),items:GaragePowerups.create(THREE,group,GarageArena),
+     sim:GarageSim.create(GarageArena),radar:makeRadarFloor()};
+   courseCache.set(level,view);
+ }
+ trackView=view;scene.add(view.group);scene.background=view.group.background;scene.fog=view.group.fog;
+ $('#positions').setAttribute('aria-label',race()?'Порядок и круг гонщиков':'Суммарное время с флагом');
+ trapVisual=view.traps;powerVisual=view.items;sim=view.sim;radarFloor=view.radar;
+}
+function startLights(remaining){
+ const count=$('#countdown'),lamps=count.firstElementChild,green=remaining<=0;
+ if(remaining<-.48&&count.hidden)return;
+ count.hidden=remaining>3||remaining<-.48;
+ document.body.style.setProperty('--fade',String(cap((remaining-3.65)/1.15,0,1)));
+ if(count.hidden)return;
+ const lit=green?3:4-Math.ceil(remaining);
+ lamps.classList.toggle('go',green);
+ Array.from(lamps.children).forEach((lamp,i)=>lamp.classList.toggle('lit',i<lit));
+ if(cdLast!==(green?4:lit)){
+   cdLast=green?4:lit;lamps.setAttribute('aria-label',green?'Старт':'Старт через '+Math.ceil(remaining));
+   A.fx(green?'go':'count');
+ }
+}
 const choices=[['#b74529','Кирпичный'],['#288d97','Бирюзовый'],['#e1bd60','Песочный'],['#708b57','Оливковый']];
 const pilotNames=['Ведущий','Искра','Бур','Шмель'];
 const store={get(k,d){try{return localStorage.getItem('garage-ctf.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('garage-ctf.'+k,v)}catch{}}};
@@ -27,7 +71,7 @@ function help(){const origin=mode;panel('help','ПАМЯТКА ПИЛОТА','У
 function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':'ЗАЕЗД ПРИОСТАНОВЛЕН',guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':'Время матча остановлено.')+'</p>',[['Продолжить',resume,true],['Управление',help,false],['В гараж',home,false]])}
 function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
 function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
-function home(){lobby?.close();closePanel();modeTo('menu');clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true;$('#start').focus()}
+function home(){lobby?.close();closePanel();modeTo('menu');menuStep(false);clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true}
 function announce(t,seconds=1.6,force=false){
  const el=$('#callout');
  if(!force&&el.classList.contains('impact')&&visualClock<calloutUntil)return;
@@ -157,7 +201,7 @@ function makeWheelContacts(T){
  };
 }
 let updateWheelContacts;
-function buildStage(){if(stageBuilt)return;const T=window.THREE;if(!T||!window.GarageArena||!window.GarageTrucks||!window.GarageSim)throw Error('Не удалось загрузить файлы гаража.');renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.55));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;$('#stage').replaceChildren(renderer.domElement);scene=new T.Scene();cam=new T.PerspectiveCamera(54,1,.09,280);cam.name='Chase camera';GarageArena.build(T,scene);trapVisual=GarageHazards.create(T,scene,GarageArena);powerVisual=GaragePowerups.create(T,scene,GarageArena);makeEnvironment(T);flag=GarageTrucks.createFlag(T);scene.add(flag);flag.position.set(0,GarageArena.height(0,0),0);fxBag=createFX(T);skids=makeSkids(T);sim=GarageSim.create(GarageArena);radarFloor=makeRadarFloor();stageBuilt=true;resize();renderer.domElement.addEventListener('webglcontextlost',graphicsLost)}
+function buildStage(){if(stageBuilt){loadCourse();return;}const T=window.THREE;if(!T||!window.GarageArena||!window.GarageTrucks||!window.GarageSim)throw Error('Не удалось загрузить файлы гаража.');renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.55));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;$('#stage').replaceChildren(renderer.domElement);scene=new T.Scene();cam=new T.PerspectiveCamera(54,1,.09,280);cam.name='Chase camera';loadCourse();makeEnvironment(T);flag=GarageTrucks.createFlag(T);scene.add(flag);flag.position.set(0,GarageArena.height(0,0),0);fxBag=createFX(T);skids=makeSkids(T);stageBuilt=true;resize();renderer.domElement.addEventListener('webglcontextlost',graphicsLost)}
 function graphicsLost(event){
  event.preventDefault();
  pauseGame();
@@ -175,13 +219,14 @@ function makeCars(paint=livery){if(!fleet){fleet=choices.map(([color],i)=>{const
  fxBag.reset();$('#callout').className='';
  recentHits=[];hitSequence=0;lastSeenHit=0;joinedAt=-1;
 }
-function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();sim.reset();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=2.8;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
-function updateModel(dt){const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);powerVisual.update(sim.pickups,sim.shots,visualClock);const guest=lobby?.net?.role==='guest';
+function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();sim.reset();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
+function updateModel(dt){trackView.environment.userData.animate?.(visualClock);
+ if(race())trackView.environment.userData.markGate((sim.cars[me()].gatesPassed+1)%GarageArena.gates.length);const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);powerVisual.update(sim.pickups,sim.shots,visualClock);const guest=lobby?.net?.role==='guest';
  if(guest)easeCars=guestMotion.frame(sim,me(),activeInput,performance.now(),dt);
  for(let i=0;i<4;i++){const draw=guest?easeCars[i]:sim.cars[i];
  GarageTrucks.update(visuals[i],draw,dt,visualClock,sim.owner===i,charge)}
  updateWheelContacts(visuals);
- flag.visible=sim.owner<0;if(flag.visible){flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
+ flag.visible=!race()&&sim.owner<0;if(flag.visible){flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
 const vec={};
 function point(n){return vec[n]||(vec[n]=new THREE.Vector3())}
 // Keep the sight line from the bed to the camera inside the same passage.
@@ -310,10 +355,15 @@ function drawRadar(){
    }else mctx.arc(0,0,2.9,0,Math.PI*2);
    mctx.fill();mctx.stroke();
  }
- if(sim.owner<0){
+ if(!race()&&sim.owner<0){
    symbolAt(sim.flag);mctx.fillStyle='#ffdb35';
    mctx.moveTo(0,-4.6);mctx.lineTo(4.6,0);mctx.lineTo(0,4.6);mctx.lineTo(-4.6,0);mctx.closePath();
    mctx.fill();mctx.stroke();
+ }
+ if(race()){
+   const gates=GarageArena.gates,g=gates[(sim.cars[me()].gatesPassed+1)%gates.length];
+   symbolAt(g);mctx.rotate(-Math.atan2(g.dx,g.dz));mctx.strokeStyle='#ffdc48';mctx.lineWidth=2.4;
+   mctx.moveTo(-6,0);mctx.lineTo(6,0);mctx.stroke();
  }
  mctx.restore();
 }
@@ -341,7 +391,7 @@ function updateUI(){
  }
  const board=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t).map(({t,i})=>{
    const holder=sim.owner===i;
-   return '<div class="'+(holder?'leading':'')+'"><i style="background:'+playerColors[i]+'"></i><span>'+pilot(i)+'</span><b>'+fmt(t)+'</b>'+
+   return '<div class="'+(holder?'leading':'')+'"><i style="background:'+playerColors[i]+'"></i><span>'+pilot(i)+'</span><b>'+(race()?Math.min(3,Math.floor(sim.cars[i].gatesPassed/GarageArena.gates.length)+1)+'/3':fmt(t))+'</b>'+
      (holder?'<svg role="img" aria-label="С флагом"><use href="#i-flag"/></svg>':'')+'</div>';
  }).join('');
  if(board!==boardKey){$('#positions').innerHTML=board;boardKey=board;}
@@ -430,7 +480,7 @@ function updateCannonSight(){
 function updateTarget(){
  updateCannonSight();
  const el=$('#target');
- if(sim.owner===me()||mode!=='play'){el.hidden=true;return;}
+ if(race()||sim.owner===me()||mode!=='play'){el.hidden=true;return;}
  const goal=sim.owner<0?sim.flag:sim.cars[sim.owner],player=sim.cars[me()];
  cam.updateWorldMatrix(true,false);
  const p=point('proj').set(goal.x,goal.y+(sim.owner<0?2.45:3.1),goal.z).project(cam);
@@ -457,7 +507,7 @@ function updateTarget(){
  el.firstElementChild.style.transform='rotate('+angle+'rad)';
 }
 function finish(){if(sim.winner<0)return;A.enabled(false);clearInput();modeTo('done');const won=sim.winner===me(),guest=lobby?.net?.role==='guest';const top=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t);
- const html='<p class="dialog-text">'+(won?'Ты набрал минуту с флагом. Кубок гаража твой!':pilot(sim.winner)+' набрал минуту с флагом.')+'</p><p class="dash-cap">СУММАРНОЕ ВРЕМЯ С ФЛАГОМ</p><ol class="result-list">'+top.map(e=>'<li><span>'+pilot(e.i)+'</span><b>'+fmt(e.t)+'</b></li>').join('')+'</ol>'+(guest?'<p class="net-small">Можно дождаться следующего заезда ведущего.</p>':'');panel('result','ФИНИШ · МАСТЕРСКАЯ',won?'Победа!':'Финиш',html,guest?[['В гараж',home,true]]:[['Ещё заезд',start,true],['В гараж',home,false]])}
+ const html='<p class="dialog-text">'+(race()?pilot(sim.winner)+' — первым на финише трёх кругов.':won?'Ты набрал минуту с флагом. Кубок гаража твой!':pilot(sim.winner)+' набрал минуту с флагом.')+'</p><p class="dash-cap">'+(race()?'ИТОГОВЫЕ МЕСТА':'СУММАРНОЕ ВРЕМЯ С ФЛАГОМ')+'</p><ol class="result-list">'+top.map(e=>'<li><span>'+pilot(e.i)+'</span><b>'+(race()?'#'+(top.indexOf(e)+1):fmt(e.t))+'</b></li>').join('')+'</ol>'+(guest?'<p class="net-small">Можно дождаться следующего заезда ведущего.</p>':'');panel('result','ФИНИШ · МАСТЕРСКАЯ',won?'Победа!':'Финиш',html,guest?[['В гараж',home,true]]:[['Ещё заезд',start,true],['В гараж',home,false]])}
 function processEvents(events=sim.events.splice(0)){for(const e of events){const c=sim.cars[e.car];if(!c)continue;const local=e.car===me()||e.from===me(),close=Math.hypot(c.x-sim.cars[me()].x,c.z-sim.cars[me()].z)<11;
  if((e.type==='capture'||e.type==='steal')&&(local||e.type==='capture'))A.fx(e.type);
  if(e.type==='drop')A.fx('drop');
@@ -540,15 +590,17 @@ function sendWorld(){
  });
  const hazards=sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),y:q(h.y),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)}));
  const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
- n.broadcast({kind:'race4',round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
-   scores:sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
+ n.broadcast({kind:'race5',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
+   scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
    pickupTimers:sim.pickups.map(p=>q(p.cooldown)),events:outboundEvents()});
  netClock=0;
 }
 function validWorld(p){
+ if(!p||!Object.hasOwn(arenas,p.level))return false;
+ const GarageArena=arenas[p.level];
  const point=v=>v&&num(v.x,-GarageArena.bounds.x-4,GarageArena.bounds.x+4)&&num(v.z,-GarageArena.bounds.z-4,GarageArena.bounds.z+4)&&num(v.y,-10,100);
- return p&&p.kind==='race4'&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
-   &&num(p.cd,0,4)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
+ return p&&p.kind==='race5'&&Array.isArray(p.passed)&&p.passed.length===4&&p.passed.every(n=>Number.isInteger(n)&&num(n,0,(GarageArena.gates?.length||0)*3))&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
+   &&num(p.cd,0,introLength)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
    &&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))
    &&Array.isArray(p.cars)&&p.cars.length===4&&p.cars.every((c,i)=>c&&c.id===i&&carFields.every(k=>num(c[k],-1e5,1e5))
      &&Array.isArray(c.wheelY)&&c.wheelY.length===4&&c.wheelY.every(n=>num(n,-2,4))&&typeof c.grounded==='boolean'
@@ -561,15 +613,16 @@ function validWorld(p){
    &&Array.isArray(p.events)&&p.events.length<=55;
 }
 function receiveWorld(p){if(dialogContext==='graphics-lost'||lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
-try{if(fresh){lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{v.cooldown=p.pickupTimers[i]});for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
+try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{v.cooldown=p.pickupTimers[i]});for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.gatesPassed=p.passed[i];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
 if(fresh||p.phase!==mode){if(p.phase==='done'){if(fresh||mode!=='done')finish()}else if(p.phase==='paused'){modeTo('paused');A.enabled(false);clearInput();panel('hostpause','СЕТЕВОЙ ЗАЕЗД','Пауза у ведущего','<p class="dialog-text">Матч продолжится, когда вернётся ведущий.</p>',[['Выйти из комнаты',home,false]])}
 else {if(fresh||['hostpause','result'].includes(dialogContext))closePanel();modeTo(p.phase);A.enabled(p.phase==='play')}}
-cd=p.cd;$('#countdown').hidden=p.phase!=='countdown';if(!$('#countdown').hidden){const v=Math.max(1,Math.ceil(cd));$('#countdown b').textContent=v;if(v!==cdLast)A.fx('count');cdLast=v}
+cd=p.cd;if(p.phase==='countdown')startLights(cd);else if(p.phase==='play')startLights(-p.t);else $('#countdown').hidden=true;
 if(fresh){visualClock=p.t;updateModel(0);chase(1,true);updateUI();renderer.render(scene,cam)}const events=remoteEvents(p,fresh);if(p.phase==='play'||p.phase==='done')processEvents(events)}
 catch(e){console.error(e);home();panel('error','СЕТЕВОЙ ЗАЕЗД','Не удалось открыть заезд','<p class="dialog-text">Проверь поддержку WebGL и попробуй войти снова.</p>',[['В гараж',closePanel,true]])}}
 function frame(ts){requestAnimationFrame(frame);let raw=Math.max(0,(ts-(last||ts))/1000);last=ts;if(!stageBuilt||document.hidden||!(mode==='play'||mode==='countdown'))return;
 const dt=cap(raw,0,.12),n=lobby?.net,guest=n?.role==='guest';visualClock+=dt;
-if(mode==='countdown'&&!guest){cd-=dt;let val=Math.max(1,Math.ceil(cd));if(cd<=0){modeTo('play');$('#countdown').hidden=true;A.enabled(true);A.fx('go')}else if(cdLast!==val){cdLast=val;$('#countdown b').textContent=String(val);A.fx('count')}}
+if(mode==='countdown'){if(!guest){cd-=raw;if(cd<=0){modeTo('play');A.enabled(true);}}startLights(cd);}
+if(mode==='play')startLights(-sim.time);
 if(mode==='play'){activeInput=modal.open?{}:(guest?inputs():simInput());if(guest){n.sendInput({...activeInput,recover:netRecover});netRecover=false}
 else{const other=n?.inputs()||{};for(const [id,d] of Object.entries(other)){if(d.recover&&!remoteRecover[id])sim.recover(Number(id));remoteRecover[id]=d.recover}sim.step(dt,activeInput,other);const events=sim.events.splice(0);if(n?.role==='host')netEvents.push(...events);processEvents(events);if(sim.winner>=0)finish()}
 A.frame(sim.cars[me()],activeInput.throttle||0,sim.cars);skids.tick(sim.cars);for(let c of sim.cars){if(c.grounded&&Math.abs(c.speed)>4&&(c.surface==='gravel'||c.boosting)&&Math.random()<dt*12)fxBag.burst(c,1)}}
@@ -590,6 +643,8 @@ function keyboard(e,down){if((e.code==='Space'||e.code==='Enter')&&e.target.clos
 window.addEventListener('keydown',e=>keyboard(e,true));window.addEventListener('keyup',e=>keyboard(e,false));window.addEventListener('resize',resize);window.addEventListener('blur',()=>{clearInput();if(!lobby?.net)pauseGame();else lobby.net.sendInput({})});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(lobby?.net?.role!=='guest')pauseGame();else lobby.net.sendInput({})}});
 modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='help'){if(mode==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
 $('#sound').onclick=()=>{A.init();mute(!muted);$('#sound').blur()};if(!document.documentElement.requestFullscreen)$('#full').hidden=true;$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}$('#full').blur()};
+for(const b of document.querySelectorAll('[data-level]'))b.onclick=()=>selectLevel(b.dataset.level);
+$('#next-step').onclick=()=>menuStep(true);$('#back-step').onclick=()=>menuStep(false);
 $('#pause').onclick=pauseGame;$('#start').onclick=()=>{lobby.close();start()};$('#help').onclick=help;$('#touch-recover').onclick=recover;
 for(const button of document.querySelectorAll('[data-input]')){
  const action=button.dataset.input;

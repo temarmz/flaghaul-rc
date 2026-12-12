@@ -728,7 +728,7 @@
     cyl(4.5,14.0,27.4,.67,.42,0x69756b,metal);cyl(4.5,13.77,27.4,.58,.055,0xffe6a3,glow);
     // An enormous real bicycle, leaning against the back wall.
     function bicycle(cx,cy,z) {
-      const r=3.98,sep=8.75,front=cx+sep;
+      const r=3.98,sep=11.2,front=cx+sep;
       for(const xx of [cx,front]){
         add(bikeTyre,rubber,0x303530,xx,cy,z,r,r,3.28);
         add(thinRing,metal,0xb3b4a4,xx,cy,z,r*.944,r*.944,.9);
@@ -736,9 +736,9 @@
         for(let i=0;i<36;i++){const a=i/36*2*Math.PI,b=a+.16;
           stick(xx+Math.cos(b)*.23,cy+Math.sin(b)*.23,z+(i%2?.13:-.13),xx+Math.cos(a)*r*.943,cy+Math.sin(a)*r*.943,z,.027,0x9ca298);}
       }
-      const mid=cx+3.75,low=cy-.65,top=cy+3.78,hx=front-1.01,hy=cy+3.77,sx=mid-.86;
+      const mid=cx+4.65,low=cy-.55,top=cy+4.35,hx=front-1.95,hy=cy+4.15,sx=mid-1.35;
       for(const e of [[cx,cy,mid,low],[cx,cy,sx,top],[mid,low,sx,top],[sx,top,hx,hy],[mid,low,hx,hy-.46],[hx,hy,front,cy]]){
-        stick(e[0],e[1],z+.06,e[2],e[3],z+.06,.13,0x657d71);}
+        stick(e[0],e[1],z+.06,e[2],e[3],z+.06,.18,0x235f68);}
       stick(sx,top,z,sx-.33,top+1.23,z,.123,0xa4a798,steel);box(sx-.38,top+1.24,z,1.53,.32,.75,0x453e36,rubber,0,0,.08);
       stick(hx,hy,z,hx-.2,hy+1.11,z,.13,0xc4c5b7,steel);stick(hx-.2,hy+1.11,z,hx+1.05,hy+1.38,z,.111,0xa8aba0,steel);
       stick(hx+1.06,hy+1.38,z-.75,hx+1.06,hy+1.38,z+.75,.115,0x4f524b,rubber);
@@ -773,6 +773,40 @@
     label('ПОЛИГОН','ЗОНА МОДЕЛЕЙ',7.0,2.34,-21,8.7,-30.59,0,['#d0c29c','#51584d']);
     placeModule(bounds.x-24,0);
     for(let i=0;i<6;i++){const z=-13-i*.53;box(29.35,3.52,z,3.5,7.2,.36,i%2?0xc2a177:0xb69b77,plywood,.12,0,.07);}
+    placeModule();
+    const roofY=24.2;
+    plane(2*bounds.x+18,2*bounds.z+18,basic(0xb9b5a7),0,roofY,0,Math.PI/2);
+    for(const z of [-49,0,49]){
+      stick(-89,21.8,z,89,21.8,z,1.05,0x858f8e,steel);
+      for(let x=-80;x<86;x+=12)cyl(x,21.8,z,1.12,.14,0x495854,metal,0,0,Math.PI/2);
+    }
+    const fans=[];
+    for(const x of [-47,46])for(const z of [-24,30]){
+      stick(x,roofY,z,x,20.2,z,.17,0x485453);
+      cyl(x,20,z,.74,.7,0x465854,steel);cyl(x,19.5,z,.55,.18,0xffe6a3,glow);
+      const rotor=new T.Group();rotor.position.set(x,19.85,z);root.add(rotor);fans.push(rotor);
+      const bladeMat=basic(0x515e58);
+      for(let i=0;i<4;i++){const blade=new T.Mesh(boxG,bladeMat),a=i*Math.PI/2;
+        blade.position.set(1.7*Math.sin(a),0,1.7*Math.cos(a));blade.rotation.set(.08,a,.1,'YXZ');blade.scale.set(.73,.09,3.35);rotor.add(blade);}
+    }
+    root.userData.animate=t=>fans.forEach((f,i)=>{f.rotation.y=t*(1.15+.09*i);});
+    for(const x of [-68,-58,45,55]){
+      const z=bounds.z+4;
+      box(x,5.6,z,9.2,11.2,4.2,0x485f61,metal);
+      for(const side of [-1,1]){
+        const xx=x+side*2.2;
+        box(xx,5.6,z-2.18,4.25,10.8,.22,0x647c79,metal);
+        box(x+side*.49,5.55,z-2.39,.14,1.1,.18,0xd1cbbb,steel);
+        for(let k=0;k<4;k++)box(xx,8.6+k*.32,z-2.31,2.7,.12,.08,0x354a48);
+      }
+    }
+    for(const x of [-52,38]){
+      const z=-bounds.z-4;
+      box(x,5.15,z,16,.72,4.8,0xb99768,plywood);
+      for(const side of [-1,1])for(const edge of [-1,1])box(x+side*7.2,2.5,z+edge*1.9,.45,5,.45,0x49595a,metal);
+      toolbox(x-3,5.52,z,3.7,1.55,2.1,0x9b5140);
+      tin(x+3.1,5.52,z,.58,1.4,0x698184);
+    }
     // Batch repeated fasteners, planks, rocks, pipes and wheels by shared geometry+material.
     let drawCalls=0,instances=0;
     for(const {geo,mat,items} of batches.values()){

@@ -163,7 +163,7 @@
     return turret;
   }
   function createFlag(T) {
-    const lib=library(T),group=new T.Group(),s=new B(T),h=1.43,clothHeight=.51;
+    const lib=library(T),group=new T.Group(),s=new B(T),h=1.82,clothHeight=.83;
     s.box(0,.026,0,.22,.05,.22,0x545651);
     for(const x of [-.077,.077])for(const z of [-.077,.077])s.rod([x,.05,z],[x,.064,z],.017,0xabaea1,6);
     s.rod([0,.038,0],[0,.16,0],.047,0x333735,10);s.rod([0,.13,0],[0,h,0],.016,0x5c5b50,10,.011);
@@ -181,7 +181,7 @@
       const wind=Math.min(.30,Math.abs(spd)*.016);
       for(let j=0;j<=ny;j++){const v=j/ny;for(let i=0;i<=nx;i++){
         const u=i/nx,amp=u*(.046+.036*u),q=u*6.6-phase,wr=amp*(Math.sin(q+.65*v)+.38*Math.sin(q*2.15+.9*v));
-        pos.setXYZ(j*(nx+1)+i,.012+.94*u-wind*u*.32+.021*u*Math.sin(q*1.6),h-.042-clothHeight*v-.058*u*u+u*.026*Math.sin(q*1.44+v),-(.21+wind)*u+wr+.044*u*Math.sin(v*PI));
+        pos.setXYZ(j*(nx+1)+i,.012+1.53*u-wind*u*.32+.021*u*Math.sin(q*1.6),h-.042-clothHeight*v-.058*u*u+u*.026*Math.sin(q*1.44+v),-(.21+wind)*u+wr+.044*u*Math.sin(v*PI));
       }}
       pos.needsUpdate=true;g.computeVertexNormals();
     };

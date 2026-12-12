@@ -99,7 +99,7 @@ class Tab {
     for(const domain of ['Page','Runtime','Network'])await this.send(domain+'.enable');
     await this.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+observe.toString()+')()'});
   }
-  async open(url){
+  async open(url,level='flag'){
     await this.prepare();
     await this.send('Emulation.setDeviceMetricsOverride',{width:768,height:540,deviceScaleFactor:1,mobile:false});
     // Test-profile-only fake device permission exposes loopback ICE candidates
@@ -107,7 +107,7 @@ class Tab {
     await this.send('Browser.grantPermissions',{origin:new URL(url).origin,permissions:['videoCapture']},null);
     await this.send('Page.navigate',{url});
     await this.wait("document.readyState==='complete' && typeof GarageNet==='object' && !!document.querySelector('#online')",'load lobby');
-    await this.eval("document.querySelector('#online').click();true");
+    await this.eval(`document.querySelector('[data-level="${level}"]').click();document.querySelector('#next-step').click();document.querySelector('#online').click();true`);
     await this.wait("!!roomQA.net && document.querySelector('dialog')?.open",'open network lobby');
   }
   async eval(expression){const r=await this.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});
@@ -157,7 +157,8 @@ async function run(){
   const bin=chooseChrome(),{server,url}=await serve(),tabs=[];
   try{
     const host=new Tab('host',bin);tabs.push(host);const guest=new Tab('guest',bin);tabs.push(guest);
-    await Promise.all([host.open(url),guest.open(url.replace('127.0.0.1','localhost'))]);console.log('READY host and guest isolated lobbies');
+    const circuit=process.argv.includes('--circuit');
+    await Promise.all([host.open(url,circuit?'circuit':'flag'),guest.open(url.replace('127.0.0.1','localhost'))]);console.log('READY host and guest isolated lobbies');
     const offer=await host.eval('roomQA.net.makeOffer()'),answer=await guest.eval('roomQA.net.answerOffer('+JSON.stringify(offer)+')');
     await host.eval('roomQA.net.acceptAnswer('+JSON.stringify(answer)+').then(()=>true)');
     try{await Promise.all([host.wait("roomQA.net.count===2 && roomQA.net.slot===0",'host + guest'),guest.wait("roomQA.net.count===2 && roomQA.net.slot===1",'guest slot')]);}catch(e){const diag=await Promise.all(tabs.map(t=>t.rtcState().catch(err=>err.message)));throw Error(e.message+'; ICE (host,guest): '+JSON.stringify(diag));}
@@ -167,6 +168,13 @@ async function run(){
     await host.wait("Boolean(document.querySelector('#network-host-start') && !document.querySelector('#network-host-start').disabled)",'host start control');
     await host.eval("document.querySelector('#network-host-start').click();true");
     try{await Promise.all(tabs.map(t=>t.wait("document.body.dataset.mode==='play' && roomQA.sim?.cars?.length===4",'shared race',45000)));}catch(e){const diags=await Promise.all(tabs.map(t=>t.eval("({log:roomQA.log,s:roomQA.sim?.time,mode:document.body.dataset.mode,raf:Math.round(roomQA.largestRAF),n:roomQA.npack,last:roomQA.lastPack})")));throw Error(e.message+'; peers '+JSON.stringify(diags));}
+    if(circuit){
+      await Promise.all(tabs.map(t=>t.wait("document.querySelector('[data-level=circuit]').getAttribute('aria-pressed')==='true' && roomQA.sim.owner===-1 && roomQA.sim.cars.some(c=>c.gatesPassed>1)",'synchronized checkpoint',30000)));
+      assert(await guest.eval("document.querySelector('#positions').textContent.includes('1/3')"));
+      for(const t of tabs)assert.deepEqual(t.errors,[]);
+      console.log('PASS guest adopts host circuit, sees lap standings and receives checkpoint progress');
+      return;
+    }
     console.log('PASS both tabs rendered the live game');
     await Promise.all(tabs.map(t=>t.camera()));
     const [hc,gc]=await Promise.all(tabs.map(t=>framed(t)));

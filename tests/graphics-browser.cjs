@@ -68,6 +68,9 @@ async function run(){
       };
     }`);
     await viewport(tab,844,390);
+    assert(await tab.eval("document.querySelector('#car-step').hidden && !document.querySelector('#level-step').hidden"));
+    await tab.eval("document.querySelector('#next-step').click()");
+    assert(await tab.eval("!document.querySelector('#car-step').hidden && document.querySelector('#start').offsetWidth>0"));
     await tab.eval("document.querySelector('#start').click()");
     await tab.wait("document.body.dataset.mode==='play' && roomQA.sim?.cars.length===4",'solo race',45000);
     // Stable layout fixture: the holder is directly to the right of the chase camera.

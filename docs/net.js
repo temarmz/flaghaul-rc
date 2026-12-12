@@ -1,7 +1,7 @@
 /* Private four-truck rooms. PeerJS only introduces peers; the host runs every physics tick. */
 (function(root){
   'use strict';
-  const V=4, PREFIX='garage-ctf-'+V+'-', ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAN='GL'+V+'.', LABEL='garage-ctf/'+V;
+  const V=5, PREFIX='garage-ctf-'+V+'-', ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAN='GL'+V+'.', LABEL='garage-ctf/'+V;
   const fields=['jump','boostUse','fire','mine','oil','recover'], clamp=x=>Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;
   const now=()=>Date.now(), obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
   const number=n=>Number.isSafeInteger(n)&&n>=0, fail=s=>new Error(s);
@@ -274,7 +274,7 @@
         cachedSnap=raw;
         let compact;
         for(const t of pilots){
-          if(t.packedPoses && s.kind==='race4' && s.cars?.length===4){
+          if(t.packedPoses && s.kind==='race5' && s.cars?.length===4){
             compact??=JSON.stringify({...frame,pose:1,d:{...s,cars:s.cars.map(c=>poseFields.map(key=>c[key]))}});
             pace(t,compact,seq);
           }else pace(t,raw,seq);
