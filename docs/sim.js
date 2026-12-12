@@ -183,6 +183,7 @@
         const underside=arena.ceiling(x,z,-Infinity);
         if(y+SHOT_RADIUS>=underside&&y-SHOT_RADIUS<=floor(x,z))return true;
       }
+      if(arena.railContact?.(x,z,y-SHOT_RADIUS,SHOT_RADIUS))return true;
       for(const w of walls)if(y-SHOT_RADIUS<w.h&&Math.abs(x-w.x)<w.w/2+SHOT_RADIUS&&Math.abs(z-w.z)<w.l/2+SHOT_RADIUS)return true;
       for(const o of obstacles){
         if(Math.hypot(x-o.x,z-o.z)>o.r+SHOT_RADIUS)continue;
@@ -221,7 +222,9 @@
     function recover(id=0) {
       const c=sim.cars[id];
       if(!c || sim.winner!==-1 || c.recoveryDelay>0 || sim.owner===id) return false;
-      const sx=clamp(c.x,-bx+2,bx-2), sz=clamp(c.z,-bz+2,bz-2);
+      const gate=arena.gates?.[c.gatesPassed%arena.gates.length];
+      const lane=(id-1.5)*1.6;
+      const sx=gate?gate.x+gate.dz*lane:clamp(c.x,-bx+2,bx-2),sz=gate?gate.z-gate.dx*lane:clamp(c.z,-bz+2,bz-2);
       let best=null, bestCost=Infinity;
       for(let ring=0;ring<=4;ring++) for(let k=0;k<(ring?12:1);k++){
         const a=TAU*k/12, x=clamp(sx+ring*Math.sin(a),-bx+2,bx-2),
@@ -229,6 +232,7 @@
         const h=floor(x,z,c.y);
         if(arena.ceiling&&arena.ceiling(x,z,c.y)<h+CAB_HEIGHT+.18)continue;
         if(obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.r+1.6 && (!Number.isFinite(o.h)||h<=floor(o.x,o.z,-Infinity)+o.h)))continue;
+        if(gate&&(arena.railContact(x,z,h,1.4)||sim.cars.some(other=>other!==c&&Math.hypot(x-other.x,z-other.z)<2.7)))continue;
         if(walls.some(w=>h<w.h&&Math.abs(w.x-x)<w.w/2+1.45&&Math.abs(w.z-z)<w.l/2+1.45))continue;
         const slope=Math.max(Math.abs(floor(x+1,z,h)-h),Math.abs(floor(x,z+1,h)-h));
         const cost=ring*.22+slope*3;if(cost<bestCost){best={x,z,h};bestCost=cost;}
@@ -297,10 +301,15 @@
       if(arena.gates){
         const gate=arena.gates[(c.gatesPassed+1)%arena.gates.length];
         const along=(c.x-gate.x)*gate.dx+(c.z-gate.z)*gate.dz;
-        const behind=along>=0?-5:2;
+        const path=arena.line,local=arena.nearest(c.x,c.z);
+        const ahead=path[(local.i+3)%path.length],exit=path[(local.i+6)%path.length];
+        const bend=Math.abs(ang(Math.atan2(exit.dx,exit.dz)-Math.atan2(local.dx,local.dz)));
+        const missed=along>0&&(local.i-gate.i+path.length)%path.length<7;
+        const aim=missed?gate:ahead;
+        const behind=missed?-5:0;
         const lane=(id-2)*1.3;
-        tx=gate.x+gate.dx*behind+gate.dz*lane;tz=gate.z+gate.dz*behind-gate.dx*lane;
-        targetSpeed=15.4+id*.23;
+        tx=aim.x+aim.dx*behind+aim.dz*lane;tz=aim.z+aim.dz*behind-aim.dx*lane;
+        targetSpeed=16.7+id*.23-5.8*clamp(bend,0,1.35);
       }else if(owner===id) {
         const rx=bx*.73, rz=bz*.72;
         const theta=Math.hypot(c.x,c.z)>2.6 ? Math.atan2(c.z/rz,c.x/rx) : c.evadePhase;
@@ -492,16 +501,17 @@
       collideScenery(c);
     }
     // Contact corrections come after driving and must respect the same roof clearance.
-    function trySeparate(c,dx,dz){
+    function trySeparate(c,dx,dz,fromRail=false){
       const x=c.x+dx,z=c.z+dz;
       if(arena.ceiling){
         const roof=arena.ceiling(x,z,c.y);
         if(roof<Infinity&&roof<floor(x,z,c.y)+CAB_HEIGHT)return false;
       }
+      if(!fromRail&&arena.railContact?.(x,z,c.y-.03,.95))return false;
       c.x=x;c.z=z;return true;
     }
-    function sceneryImpact(c,nx,nz,penetration){
-      if(penetration>0)trySeparate(c,nx*penetration,nz*penetration);
+    function sceneryImpact(c,nx,nz,penetration,fromRail=false){
+      if(penetration>0)trySeparate(c,nx*penetration,nz*penetration,fromRail);
       const vn=c.vx*nx+c.vz*nz;
       if(vn>=0)return;
       c.vx-=1.31*vn*nx;c.vz-=1.31*vn*nz;
@@ -517,6 +527,10 @@
         const dx=c.x-o.x,dz=c.z-o.z,min=o.r+.92,d2=dx*dx+dz*dz;
         if(d2>=min*min || (Number.isFinite(o.h)&&c.y>floor(o.x,o.z,-Infinity)+o.h+.03))continue;
         const d=Math.sqrt(d2);sceneryImpact(c,d?dx/d:1,d?dz/d:0,min-d);
+      }
+      if(arena.railContact){
+        const contact=arena.railContact(c.x,c.z,c.y-.03,.96);
+        if(contact)sceneryImpact(c,contact.nx,contact.nz,contact.depth,true);
       }
       for(const w of walls){
         if(c.y>w.h+.03)continue;
@@ -575,7 +589,7 @@
       const prev=gates[c.gatesPassed%count];
       const before=(oldX-gate.x)*gate.dx+(oldZ-gate.z)*gate.dz;
       const after=(c.x-gate.x)*gate.dx+(c.z-gate.z)*gate.dz;
-      if(before<=0&&after>0&&Math.abs((c.x-gate.x)*gate.dz-(c.z-gate.z)*gate.dx)<=arena.width+1){
+      if(before<=0&&after>0&&Math.abs((c.x-gate.x)*gate.dz-(c.z-gate.z)*gate.dx)<=gate.width+.5){
         c.gatesPassed++;sim.scores[c.id]=c.gatesPassed/count;
         if(c.gatesPassed===3*count&&sim.winner<0){sim.winner=c.id;event('win',c.id);}
       }else{
@@ -602,7 +616,13 @@
       hazards(H);
       advanceShots(H);
       for(let i=0;i<4;i++)for(let j=i+1;j<4;j++)collide(sim.cars[i],sim.cars[j]);
-      if(arena.gates)for(const c of sim.cars)circuitProgress(c,previousPosition[c.id*2],previousPosition[c.id*2+1]);
+      if(arena.gates)for(const c of sim.cars){
+        const point=arena.nearest(c.x,c.z);
+        const offRoad=Math.hypot(c.x-point.x,c.z-point.z)>point.width+1.6;
+        c.offRoadTime=offRoad?(c.offRoadTime||0)+H:0;
+        if(c.offRoadTime>1.3&&recover(c.id)){c.offRoadTime=0;continue;}
+        circuitProgress(c,previousPosition[c.id*2],previousPosition[c.id*2+1]);
+      }
       if(!arena.gates&&sim.owner===-1){
         let near=1.66, pick=-1;
         for(const c of sim.cars){

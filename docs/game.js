@@ -246,7 +246,7 @@ function clearCameraBoom(car, pivot, eye){
    const t=i/steps,x=lerp(pivot.x,eye.x,t),z=lerp(pivot.z,eye.z,t),y=lerp(pivot.y,eye.y,t);
    const wall=arena.walls.some(w=>y<w.h+.2 && Math.abs(x-w.x)<w.w/2+.18 && Math.abs(z-w.z)<w.l/2+.18);
    const pier=arena.obstacles.some(o=>o.kind==='pier' && y<o.h+.18 && (x-o.x)**2+(z-o.z)**2<(o.r+.18)**2);
-   if(wall||pier||y<arena.height(x,z,y)+.24||Math.abs(x)>arena.bounds.x+1.4||Math.abs(z)>arena.bounds.z+1.4){
+   if(wall||pier||arena.railContact?.(x,z,y-.14,.18)||y<arena.height(x,z,y)+.24||Math.abs(x)>arena.bounds.x+1.4||Math.abs(z)>arena.bounds.z+1.4){
      eye.lerp(pivot,1-(i-1)/steps);
      break;
    }
@@ -293,6 +293,11 @@ function makeRadarFloor(){
  }
  // The two solid jambs frame the traversable tunnel shown by the dashed line.
  c.fillStyle='#212c29';
+ if(arena.rails){
+   c.strokeStyle='#bac9bf';c.lineWidth=.85;c.beginPath();
+   for(const r of arena.rails){c.moveTo(...radarXY(r));c.lineTo(...radarXY({x:r.x+r.dx,z:r.z+r.dz}));}
+   c.stroke();
+ }
  for(const wall of arena.walls){
    const [x,y]=radarXY(wall),width=wall.w*kx,depth=Math.max(2.8,wall.l*kz);
    c.fillRect(x-width/2,y-depth/2,width,depth);
@@ -590,7 +595,7 @@ function sendWorld(){
  });
  const hazards=sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),y:q(h.y),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)}));
  const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
- n.broadcast({kind:'race5',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
+ n.broadcast({kind:'race6',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
    scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
    pickupTimers:sim.pickups.map(p=>q(p.cooldown)),events:outboundEvents()});
  netClock=0;
@@ -599,7 +604,7 @@ function validWorld(p){
  if(!p||!Object.hasOwn(arenas,p.level))return false;
  const GarageArena=arenas[p.level];
  const point=v=>v&&num(v.x,-GarageArena.bounds.x-4,GarageArena.bounds.x+4)&&num(v.z,-GarageArena.bounds.z-4,GarageArena.bounds.z+4)&&num(v.y,-10,100);
- return p&&p.kind==='race5'&&Array.isArray(p.passed)&&p.passed.length===4&&p.passed.every(n=>Number.isInteger(n)&&num(n,0,(GarageArena.gates?.length||0)*3))&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
+ return p&&p.kind==='race6'&&Array.isArray(p.passed)&&p.passed.length===4&&p.passed.every(n=>Number.isInteger(n)&&num(n,0,(GarageArena.gates?.length||0)*3))&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
    &&num(p.cd,0,introLength)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
    &&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))
    &&Array.isArray(p.cars)&&p.cars.length===4&&p.cars.every((c,i)=>c&&c.id===i&&carFields.every(k=>num(c[k],-1e5,1e5))
