@@ -1,12 +1,12 @@
 /* Private four-truck rooms. PeerJS only introduces peers; the host runs every physics tick. */
 (function(root){
   'use strict';
-  const V=2, PREFIX='garage-ctf-2-', ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAN='GL2.', LABEL='garage-ctf/2';
-  const fields=['jump','mine','oil','recover'], clamp=x=>Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;
+  const V=4, PREFIX='garage-ctf-'+V+'-', ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAN='GL'+V+'.', LABEL='garage-ctf/'+V;
+  const fields=['jump','boostUse','fire','mine','oil','recover'], clamp=x=>Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;
   const now=()=>Date.now(), obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
   const number=n=>Number.isSafeInteger(n)&&n>=0, fail=s=>new Error(s);
   // The field order is negotiated at join so already-open tabs keep the object format.
-  const poseFields='id x y z yaw pitch roll steer speed wheelSpin vx vz vy boost mineCd oilCd grounded boosting surface wheelY yawV vPitch vRoll air airImpact skid skidDir grip boostTime padIndex jumpDelay'.split(' ');
+  const poseFields='id x y z yaw pitch roll steer speed wheelSpin vx vz vy boost mineCd oilCd grounded boosting surface wheelY yawV vPitch vRoll air airImpact skid skidDir grip boostTime jumpDelay jumpLift boostCharges cannonReady aimTarget turretYaw'.split(' ');
   function unpackWorld(packet) {
     if(packet.pose!==1)return packet.d;
     const rows=packet.d.cars;
@@ -20,7 +20,7 @@
   function random(n){const a=new Uint8Array(n);root.crypto.getRandomValues(a);return Array.from(a,x=>ALPHA[x%ALPHA.length]).join('');}
   function code(s){const txt=String(s||'').trim(),m=txt.match(/[#?&]room=([A-Z0-9]+)/i);return (m?m[1]:txt).replace(/[\s-]/g,'').toUpperCase();}
   const validCode=s=>typeof s==='string'&&s.length===8&&Array.from(s).every(c=>ALPHA.includes(c));
-  function input(raw){raw=obj(raw)?raw:{};return {throttle:clamp(raw.throttle),steer:clamp(raw.steer),brake:raw.brake===true,jump:raw.jump===true,mine:raw.mine===true,oil:raw.oil===true,recover:raw.recover===true};}
+  function input(raw){raw=obj(raw)?raw:{};return {throttle:clamp(raw.throttle),steer:clamp(raw.steer),brake:raw.brake===true,jump:raw.jump===true,boostUse:raw.boostUse===true,fire:raw.fire===true,mine:raw.mine===true,oil:raw.oil===true,recover:raw.recover===true};}
   function sorted(s){return [0,...Array.from(s).filter(x=>x.slot>0&&!x.dead).map(x=>x.slot)].sort((a,b)=>a-b);}
   function safeRoster(r){return Array.isArray(r)&&r.length>0&&r.length<=4&&r[0]===0&&r.every((x,i)=>Number.isInteger(x)&&x>=0&&x<4&&(!i||x>r[i-1]));}
   function packRTC(type,room,id,sdp){return MAN+root.btoa(JSON.stringify({v:V,t:type,r:room,i:id,s:sdp})).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');}
@@ -31,7 +31,7 @@
       if(!obj(parsed)||parsed.v!==V||parsed.t!==type||!validCode(parsed.r)||typeof parsed.i!=='string'||!/^[A-Z2-9]{12}$/.test(parsed.i)||
         typeof parsed.s!=='string'||parsed.s.length>25000||!/^v=0\r?\n/.test(parsed.s)||!/^m=application /m.test(parsed.s)||/^m=(?!application )/m.test(parsed.s))throw 0;
       return parsed;
-    }catch(_){throw fail(type==='offer'?'Нужен полный текст приглашения GL2 от ведущего.':'Нужен полный текст ответа GL2 от гостя.');}
+    }catch(_){throw fail(type==='offer'?'Нужен полный текст приглашения GL'+V+' от ведущего.':'Нужен полный текст ответа GL'+V+' от гостя.');}
   }
   function humanError(e){
     switch(e&&e.type){
@@ -149,7 +149,7 @@
     // addresses cannot hairpin on one machine. Other devices always use an RTC data channel.
     function startBus(){
       if(typeof root.BroadcastChannel!=='function')return;
-      try{addr=random(16);bus=new root.BroadcastChannel('flaghaul.rc.v2.'+room);bus.onmessage=({data:m})=>{
+      try{addr=random(16);bus=new root.BroadcastChannel('flaghaul.rc.v'+V+'.'+room);bus.onmessage=({data:m})=>{
         if(!obj(m)||typeof m.a!=='string'||!/^[A-Z2-9]{16}$/.test(m.a)||m.a===addr||(m.b&&m.b!==addr))return;
         if(role==='host'&&m.k==='find'){
           const manual=offers.get(m.i),can=(m.i&&manual?.used)||(!m.i&&signalReady);
@@ -241,7 +241,13 @@
     function inputs(){
       const out={};if(role!=='host')return out;const ts=now();
       for(const t of links){if(t.slot<1||t.dead||t.blocked)continue;t.applied=t.clientTime?t.clientTime+Math.min(750,ts-t.lastInput):0;const d=ts-t.lastInput<750?Object.assign({},t.control):input(null);
-        if(ts-t.lastInput<750)for(const f of fields)d[f]=d[f]||!!t.edge[f];t.edge={};out[t.slot]=d;
+        if(ts-t.lastInput<750){
+          d.jumpPress=!!t.edge.jump;
+          d.boostUse=!!t.edge.boostUse;
+          d.fire=!!t.edge.fire;
+          for(const f of ['mine','oil','recover'])d[f]=d[f]||!!t.edge[f];
+        }
+        t.edge={};out[t.slot]=d;
       }return out;
     }
     function sendInput(raw){
@@ -268,7 +274,7 @@
         cachedSnap=raw;
         let compact;
         for(const t of pilots){
-          if(t.packedPoses && /^race[23]$/.test(s.kind) && s.cars?.length===4){
+          if(t.packedPoses && s.kind==='race4' && s.cars?.length===4){
             compact??=JSON.stringify({...frame,pose:1,d:{...s,cars:s.cars.map(c=>poseFields.map(key=>c[key]))}});
             pace(t,compact,seq);
           }else pace(t,raw,seq);

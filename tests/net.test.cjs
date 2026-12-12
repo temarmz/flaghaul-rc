@@ -26,8 +26,11 @@ test('private room, four fixed slots, snapshots, validated controller input, sho
   await tick();assert.deepEqual(h.slots,[0,1,2,3]);assert.equal(gs[0].count,4);
   const surplus=GarageNet.create();gs.push(surplus);await assert.rejects(surplus.join(h.room),/заполнена/);
   assert.deepEqual(Object.keys(h.inputs()),['1','2','3']);
-  gs[0].sendInput({throttle:10,steer:-5,brake:'yes',mine:true,jump:true});gs[0].sendInput({throttle:1,steer:-1,mine:false,jump:false});await tick();
-  const c=h.inputs()[1];assert.equal(c.throttle,1);assert.equal(c.steer,-1);assert.equal(c.brake,false);assert.equal(c.mine,true);assert.equal(c.jump,true);assert.equal(h.inputs()[1].mine,false);
+  gs[0].sendInput({throttle:10,steer:-5,brake:'yes',mine:true,jump:true,boostUse:true,fire:true});gs[0].sendInput({throttle:1,steer:-1,mine:false,jump:false});await tick();
+  const c=h.inputs()[1];assert.equal(c.throttle,1);assert.equal(c.steer,-1);assert.equal(c.brake,false);assert.equal(c.mine,true);assert.equal(c.jump,false);assert.equal(c.jumpPress,true);assert.equal(c.boostUse,true);assert.equal(c.fire,true);
+  const released=h.inputs()[1];for(const k of ['jumpPress','boostUse','fire','mine'])assert.equal(released[k],false);
+  gs[0].sendInput({jump:true,fire:true});await tick();const held=h.inputs()[1];assert.equal(held.jump,true);assert.equal(held.fire,true);
+  const next=h.inputs()[1];assert.equal(next.jump,true);assert.equal(next.jumpPress,false);assert.equal(next.fire,false);
   gs[1].sendInput({oil:true});await tick();assert.equal(h.inputs()[2].oil,true);
   const s={cars:[{x:13,z:-4}],race:'arena'};assert.equal(h.broadcast(s),true);await tick();assert.equal(seen.length,3);assert.deepEqual(seen[0],s);
   wired[0][0].send(JSON.stringify({k:'snap',n:99999,d:{winner:1}}));await tick();assert.equal(seen.length,3);assert.equal(h.slot,0);
@@ -38,5 +41,5 @@ test('private room, four fixed slots, snapshots, validated controller input, sho
   h.close();await tick();assert.equal(gs[1].role,'none');
 });
 test('rejects invalid codes and incomplete pasted invitations without starting a room',async()=>{
-  const n=GarageNet.create();await assert.rejects(n.join('DROP'),/8/);await assert.rejects(n.answerOffer('GL2.helloworld'),/полный текст/);assert.equal(n.role,'none');
+  const n=GarageNet.create();await assert.rejects(n.join('DROP'),/8/);await assert.rejects(n.answerOffer('GL4.helloworld'),/полный текст/);assert.equal(n.role,'none');
 });

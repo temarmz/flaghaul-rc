@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#141811"><meta name="description" content="Гаражные гонки на миниатюрных монстр-траках. Четыре пикапа, один флаг. Набери минуту за несколько захватов — один или по сети."><title>Флаг в руки · Flaghaul RC</title><link rel="icon" href="assets/flag.svg"><link rel="stylesheet" href="style.css"></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#141811"><meta name="description" content="Гаражные гонки на миниатюрных монстр-траках. Четыре пикапа, один флаг. Набери минуту за несколько захватов — один или по сети."><title>Флаг в руки · Flaghaul RC</title><link rel="icon" href="assets/flag.svg"><link rel="stylesheet" href="style.css?v=4"></head>
 <body data-mode="menu">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 21V3m1 1c5-4 9 4 15-1v11c-6 5-10-3-15 1"/></symbol>
@@ -9,11 +9,11 @@
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/></symbol>
 <symbol id="i-key" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m2 0h1m2 0h1m2 0h1m2 0h1M5 12h1m2 0h1m2 0h1m2 0h1m2 0h1M8 15h8"/></symbol>
-<symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z"/></symbol>
-<symbol id="i-bolt" viewBox="0 0 24 24"><path d="m14 2-9 12h6l-1 8 9-13h-7z" fill="currentColor" stroke="none"/></symbol>
 <symbol id="i-garage" viewBox="0 0 24 24"><path d="m2 10 10-7 10 7M4 9v12h16V9M8 20V11h8v9M8 14h8m-8 3h8"/></symbol>
 <symbol id="i-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 <symbol id="i-recover" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></symbol>
+<symbol id="i-boost" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7h5l7-7-7-7zm9 0 7 7-7 7h4l7-7-7-7z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-cannon" viewBox="0 0 24 24"><path d="m8 13 10-8 3 4-10 7z" fill="currentColor" stroke="none"/><path d="m17.5 5.5 2-1.6 3.2 4.3-2 1.6M3 19h13M6 17l2-4 4 2 1 4"/><circle cx="7" cy="19" r="2"/><circle cx="13" cy="19" r="2"/></symbol>
 </defs></svg>
 <div id="stage" aria-label="Трёхмерная гаражная арена"></div>
 <div id="home-art" aria-hidden="true"></div>
@@ -25,17 +25,25 @@
 <div class="actions"><button id="start" class="primary"><svg><use href="#i-play"/></svg>ОДИНОЧНЫЙ ЗАЕЗД</button><button id="online" class="minor net-button"><svg viewBox="0 0 24 24"><circle cx="7" cy="8" r="3"/><path d="M1 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 5 5v1"/></svg>По сети</button></div><div class="subactions"><button id="help" class="minor"><svg><use href="#i-key"/></svg>Управление</button></div>
 <div class="livery"><span>ЦВЕТ ПИКАПА</span><div id="colors" role="group" aria-label="Цвет твоего пикапа"></div></div>
 </div><div class="arena-tag"><svg><use href="#i-garage"/></svg><div><small>АРЕНА</small><strong>Мастерская</strong></div></div>
-<footer class="menuf"><div class="rule-item"><b>01<span>:00</span></b><small>СУММАРНО С ФЛАГОМ</small></div><div class="rule-item"><b>02<span> сек</span></b><small>ЗАЩИТА ПОСЛЕ ЗАХВАТА</small></div><div class="rule-item"><b>03</b><small>СОПЕРНИКА</small></div></footer></main>
+<footer class="menuf"><div class="rule-item"><b>01<span>:00</span></b><small>СУММАРНО С ФЛАГОМ</small></div><div class="rule-item"><b>03</b><small>ЗАРЯДА УСКОРЕНИЯ</small></div><div class="rule-item"><b>03</b><small>СОПЕРНИКА</small></div></footer></main>
 <div id="hud" hidden>
-<div id="flag-status"><div class="flag-row"><svg><use href="#i-flag"/></svg><span id="owner">ФЛАГ В ЦЕНТРЕ</span></div><div class="hold-row"><b id="hold">00:00</b><span>/ 01:00</span></div><div class="progress"><i id="hold-bar"></i></div><div id="protected" hidden><svg><use href="#i-shield"/></svg><span id="protect-time"></span></div></div>
-<div id="positions" aria-label="Накопленное время участников"></div><div id="target" hidden><i></i><span></span></div>
-<div class="dashboard"><div class="dash-cap"><span class="race-mark"></span> ТЕЛЕМЕТРИЯ</div><div class="spd"><b id="speed">0</b><span>КМ/Ч</span></div><div class="boost-label"><svg><use href="#i-bolt"/></svg> <span id="boost-label">ИЩИ ПЛАТФОРМУ</span></div><div class="tools-state"><span id="mine-state"></span><span id="oil-state"></span></div></div>
-<div class="radar"><div class="radar-title">РАДАР <span>1:10</span></div><canvas id="map" width="232" height="178" aria-label="Радар машин и флага"></canvas></div>
+<div id="positions" aria-label="Суммарное время с флагом"></div>
+<div id="target" aria-label="Направление к флагу" hidden><i></i><svg aria-hidden="true"><use href="#i-flag"/></svg></div>
+<div class="radar"><canvas id="map" width="232" height="178" aria-label="Радар машин, флага, ловушек и предметов"></canvas></div>
+<div class="power-rack" role="group" aria-label="Снаряжение">
+  <button type="button" class="power-button" data-input="boostUse" title="Ускорение (Shift)" aria-label="Ускорение, 0 из 3 зарядов" aria-disabled="true">
+    <svg aria-hidden="true"><use href="#i-boost"/></svg><kbd>Shift</kbd>
+    <span class="charges" aria-hidden="true"><i></i><i></i><i></i></span>
+  </button>
+  <button type="button" class="power-button" data-input="fire" title="Выстрел (F)" aria-label="Пушка, нет заряда" aria-disabled="true">
+    <svg aria-hidden="true"><use href="#i-cannon"/></svg><kbd>F</kbd>
+    <span class="charges" aria-hidden="true"><i></i></span>
+  </button>
+</div>
 <div id="callout" aria-live="polite"></div><div id="countdown" hidden><small>ПРИГОТОВЬСЯ</small><b>3</b></div>
-<div class="drive-hint"><b>WASD</b> руль и газ <i></i><b>Q</b> мина <i></i><b>E</b> масло <i></i><b>Пробел</b> прыжок</div>
 <div class="touch"><div class="touch-left"><button data-input="left" aria-label="Руль влево">◀</button><button data-input="right" aria-label="Руль вправо">▶</button></div><div class="touch-right"><button data-input="jump">Прыжок</button><button data-input="mine">Мина</button><button data-input="oil">Масло</button><button data-input="back">Назад</button><button data-input="gas" class="gas">Газ</button></div><button class="rescue" id="touch-recover" aria-label="Вернуть на колёса"><svg><use href="#i-recover"/></svg></button></div>
 </div>
 <dialog id="modal"><div class="dialog-wrap"><div class="dialog-rule"></div><small id="dialog-label">ГАРАЖНАЯ ЛИГА</small><h2 id="dialog-title"></h2><div id="dialog-body"></div><div class="dialog-actions" id="dialog-actions"></div></div></dialog>
-<template id="instructions"><div class="instructions"><div><kbd>W A S D</kbd><span>Газ, задний ход и руль. Стрелки тоже работают.</span></div><div><kbd>Q / E</kbd><span>Оставить мину-пружинку или масло за машиной. Ловушки перезаряжаются отдельно.</span></div><div><kbd>❯❯❯</kbd><span>Для ускорения наедь на платформу с бегущими стрелками.</span></div><div><kbd>Пробел</kbd><span>Прыжок. Приземлись на соперника с флагом или ударь его сбоку.</span></div><div><kbd>X</kbd><span>Ручной тормоз для резкого поворота.</span></div><div><kbd>R / C</kbd><span>Вернуться на колёса / сменить дальность камеры.</span></div><div><kbd>Esc / P</kbd><span>Пауза и продолжение заезда.</span></div></div><p class="touch-note">На сенсорном экране используй кнопки по краям. Для широкого обзора поверни устройство горизонтально.</p><p class="help-rule"><b>Правило флага.</b> Набери 60 секунд в сумме. После захвата две секунды защиты. Ловушка выбивает незащищённый флаг на землю — подбери его, пока тебя не опередили.</p></template>
-<script defer src="vendor/three.min.js"></script><script defer src="arena.js"></script><script defer src="hazards.js"></script><script defer src="trucks.js"></script><script defer src="sim.js"></script><script defer src="audio.js"></script><script defer src="vendor/peerjs.min.js"></script><script defer src="relay-config.js"></script><script defer src="vendor/vdoninja-sdk-1.6.2.min.js"></script><script defer src="vdo-room.js"></script><script defer src="net.js"></script><script defer src="lobby.js"></script><script defer src="guest-motion.js"></script><script defer src="game.js"></script>
+<template id="instructions"><div class="instructions"><div><kbd>W A S D</kbd><span>Газ, задний ход и руль. Стрелки тоже работают.</span></div><div><kbd>Q / E</kbd><span>Оставить мину-пружинку или масло за машиной. Ловушки перезаряжаются отдельно.</span></div><div><kbd>Shift</kbd><span>Подбери ускоритель со стрелками. Можно хранить три заряда и тратить по одному кнопкой Shift.</span></div><div><kbd>F</kbd><span>Подбери пушку. Когда башня наведётся на соперника, нажми F для одного выстрела.</span></div><div><kbd>Пробел</kbd><span>Нажми для прыжка, удерживай для более высокого. Приземлись на соперника с флагом.</span></div><div><kbd>X</kbd><span>Ручной тормоз для резкого поворота.</span></div><div><kbd>R / C</kbd><span>Вернуться на колёса / сменить дальность камеры.</span></div><div><kbd>Esc / P</kbd><span>Пауза и продолжение заезда.</span></div></div><p class="touch-note">На сенсорном экране используй кнопки по краям. Для широкого обзора поверни устройство горизонтально.</p><p class="help-rule"><b>Правило флага.</b> Набери 60 секунд в сумме. Через две секунды после захвата флаг можно выбить ловушкой или выстрелом. Подбери его с земли первым.</p></template>
+<script defer src="vendor/three.min.js"></script><script defer src="arena.js?v=4"></script><script defer src="hazards.js?v=4"></script><script defer src="powerups.js?v=4"></script><script defer src="trucks.js?v=4"></script><script defer src="sim.js?v=4"></script><script defer src="audio.js?v=4"></script><script defer src="vendor/peerjs.min.js"></script><script defer src="relay-config.js"></script><script defer src="vendor/vdoninja-sdk-1.6.2.min.js"></script><script defer src="vdo-room.js"></script><script defer src="net.js?v=4"></script><script defer src="lobby.js"></script><script defer src="guest-motion.js?v=4"></script><script defer src="game.js?v=4"></script>
 </body></html>

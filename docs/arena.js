@@ -2,50 +2,71 @@
  * Wheel contact and rendered ramps use the same local coordinates and profile. */
 (function (world) {
   'use strict';
-  const bounds = { x: 38, z: 32 }, spawn = { x: 0, z: 0 };
+  const bounds = { x: 85.5, z: 69 }, spawn = { x: 0, z: 0 };
+  // Each crossing has a longitudinal deck and a transverse route underneath.
+  const approach=.34, deckTolerance=.8;
+  const crossings=[
+    {x:30,z:-10.5,a:0,w:7,l:51,h:6.4,type:'viaduct',approach},
+    {x:-43.5,z:18,a:0,w:14,l:40,h:4.9,type:'tunnel',approach,halfBore:5.75}
+  ];
   const jumps = [
     { x: -8.7, z: -6.2, a: .66, w: 4.65, l: 7.3, h: 2.0, type:'kick' },
-    { x: 8.0, z: 7.6, a: -2.37, w: 4.85, l: 7.6, h: 2.3, type:'kick' },
-    { x: 16.3, z: -1.35, a: -.15, w: 4.7, l: 12.7, h: 1.65, type:'bridge' },
-    { x: -16.8, z: 13.6, a: 1.86, w: 4.3, l: 6.4, h: 1.5, type:'kick' },
-    { x: -27.8, z: -11.2, a: .12, w: 5.3, l: 14.6, h: 2.55, type:'bridge' },
-    { x: 28.1, z: 13.95, a: -2.56, w: 5.85, l: 8.7, h: 3.08, type:'kick' },
-    { x: 1.1, z: 25.9, a: 1.55, w: 5.0, l: 17.3, h: 2.08, type:'bridge' },
-    { x: -3.45, z: -24.35, a: -.82, w: 5.4, l: 8.2, h: 2.35, type:'kick' },
-    { x: 23.5, z: -20.6, a: -1.03, w: 4.9, l: 7.3, h: 1.8, type:'kick' }
+    { x: 8.5, z: 22.5, a: -2.37, w: 5.4, l: 8.6, h: 2.7, type:'kick' },
+    { x: -54, z: -34.5, a: .54, w: 5.5, l: 17.4, h: 2.55, type:'bridge' },
+    { x: -15, z: 48, a: 1.18, w: 5, l: 9.1, h: 2.65, type:'kick' },
+    { x: 58.5, z: 33, a: -2.56, w: 6.7, l: 10.3, h: 3.65, type:'kick' },
+    { x: 22.2, z: 54.5, a: 1.55, w: 5.8, l: 20.5, h: 2.8, type:'bridge' },
+    { x: -11.2, z: -48.4, a: -.82, w: 5.9, l: 9.2, h: 2.75, type:'kick' },
+    { x: 60, z: -47, a: -1.03, w: 5.65, l: 8.7, h: 2.45, type:'kick' },
+    { x: -72, z: -34, a: -.68, w: 6.8, l: 12.4, h: 2.7, type:'kick' },
+    { x: 42, z: 22, a: .98, w: 6.5, l: 19, h: 2.55, type:'bridge' },
+    { x: -27, z: 52, a: -1.36, w: 6.1, l: 10.6, h: 2.4, type:'kick' },
+    ...crossings
   ];
   const banks = [
-    { x: -16.4, z: 2.4, rx: 5.3, rz: 5.8, h:.8 },
-    { x: 7.2, z:-13.9, rx: 6.6, rz: 2.9, h:.64 },
-    { x: .6, z:16.5, rx: 6.8, rz: 3.3, h:.43 },
-    { x: -27.6, z: 10.1, rx: 5.9, rz: 7, h:1.55 },
-    { x: 19.0, z: 25.55, rx: 6.4, rz: 3.5, h:1.29 },
-    { x: 14.3, z: -26.6, rx: 5.4, rz: 3.6, h:1.35 },
-    { x: 30.8, z: -6.1, rx: 4.45, rz: 7.3, h:1.76 },
-    { x: -17.9, z: -23.8, rx: 5.7, rz: 4.4, h:1.15 }
+    { x: -24, z: 3, rx: 7.7, rz: 9.1, h:1.55 },
+    { x: 2.5, z:-27.8, rx: 10.1, rz: 7.35, h:1.6 },
+    { x: -6.8, z:34.7, rx: 9.75, rz: 5.85, h:1.2 },
+    { x: -70, z: -1.4, rx: 10.2, rz: 13.4, h:3.85 },
+    { x: 59.1, z: 54, rx: 12.4, rz: 8, h:2.86 },
+    { x: 4.2, z: -57.3, rx: 10.4, rz: 6.5, h:2.05 },
+    { x: 64.7, z: -11.3, rx: 10.9, rz: 15.75, h:4.2 },
+    { x: -35.6, z: -48.2, rx: 10.25, rz: 8.4, h:2.9 },
+    { x: -64.8, z: 46.4, rx: 11.6, rz: 11.75, h:3.25 }
   ];
-  const matZone = { x: -4.7, z: -14.75, w:6.7, l:2.9 };
-  // Direction points along positive local Z. Pads are flush, so their small
-  // visual metal tread never kicks up a wheel unexpectedly.
-  const pads=[
-    {x:0,z:-6.85,yaw:0,w:3.65,l:4.15},
-    {x:-29.4,z:-23.0,yaw:.12,w:4.1,l:4.6},
-    {x:33.15,z:21.75,yaw:-2.56,w:4.25,l:4.65},
-    {x:-12.25,z:25.58,yaw:1.55,w:4.0,l:4.7},
-    {x:16.05,z:-12.0,yaw:0,w:3.8,l:4.35},
-    {x:7.45,z:-20.75,yaw:1.7,w:3.8,l:4.3}
-  ];
-  let padArrows=null;
-  function animate(seconds){if(padArrows)padArrows.offset.y=(seconds*.82)%1;}
+  const matZone = { x: -15.5, z: -31.2, w:10.4, l:6.4 };
   const obstacles = [
-    {x:-14.2,z:-10.3,r:1.04},{x:12.9,z:12.8,r:1.06},{x:21.1,z:-11.8,r:1.04},
-    {x:-20.6,z:8.7,r:1.0},{x:-12.3,z:17.4,r:.89},{x:5.7,z:-7.9,r:.85},{x:-32.1,z:21.1,r:1.02},{x:21.2,z:5.0,r:.94},{x:-10,z:-19.1,r:.89},{x:31.1,z:-23.9,r:1.02}
+    {x:-26.7,z:-18.8,r:1.04},{x:17.3,z:31.4,r:1.06},{x:53.1,z:-23.4,r:1.04},
+    {x:-58.8,z:28.2,r:1.0},{x:-27.9,z:57.3,r:.89},{x:11.6,z:-14.9,r:.85},
+    {x:-78,z:-36,r:1.02},{x:46.4,z:11.1,r:.94},{x:-22.2,z:-55.4,r:.89},{x:73.7,z:-49.7,r:1.02}
   ];
   for (const o of obstacles) o.h=o.r>.9 ? 1.02 : .68;
   for (const j of jumps) { j.s=Math.sin(j.a);j.c=Math.cos(j.a); }
+  const walls=[];
   const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
   function rampT(j,x,z) { const dx=x-j.x,dz=z-j.z; return Math.abs(dx*j.c-dz*j.s)<=j.w*.5 ? (dx*j.s+dz*j.c)/j.l+.5 : -1; }
-  function rise(j,t) { if (j.type==='bridge') return j.h*Math.max(0,Math.min(1,t/.31,(1-t)/.31)); return j.h*(.50*t+.50*t*t); }
+  function rise(j,t) {
+    if(j.approach || j.type==='bridge'){
+      const ramp=j.approach||.31;
+      return j.h*clamp(Math.min(t,1-t)/ramp,0,1);
+    }
+    return j.h*(.50*t+.50*t*t);
+  }
+  function at(j,u,t){const v=(t-.5)*j.l;return [j.x+j.c*u+j.s*v,j.z-j.s*u+j.c*v];}
+  for(const j of crossings){
+    const tunnel=j.type==='tunnel';
+    const stations=tunnel?[.16,.84]:[.16,approach,1-approach,.84];
+    for(const t of stations)for(const side of [-1,1]){
+      const [x,z]=at(j,side*(j.w/2-.4),t);
+      obstacles.push({x,z,r:tunnel?.32:.38,h:rise(j,t)-.53,kind:'pier'});
+    }
+    if(tunnel){
+      const halfPlateau=(.5-approach)*j.l,thick=halfPlateau-j.halfBore;
+      for(const side of [-1,1]){
+        walls.push({x:j.x,z:j.z+side*(j.halfBore+thick/2),w:j.w,l:thick,h:j.h-.32});
+      }
+    }
+  }
   function bankRadius(b,x,z){return ((x-b.x)/b.rx)**2+((z-b.z)/b.rz)**2;}
   function bankHeight(b,x,z) {
     const d=bankRadius(b,x,z); if(d>=1)return 0;
@@ -53,31 +74,72 @@
     return k*k*(b.h + .15*Math.sin(x*2.7+z*.91)*Math.sin(z*1.52-x*.72)+.05*Math.cos(4.29*x+3*z));
   }
   function onMat(x,z){return Math.abs(x-matZone.x)<matZone.w/2 && Math.abs(z-matZone.z)<matZone.l/2;}
-  function height(x,z) {
-    for(const j of jumps){ const t=rampT(j,x,z); if(t>=0&&t<=1)return rise(j,t); }
+  function height(x,z,referenceY=Infinity) {
+    for(const j of jumps){
+      const t=rampT(j,x,z);
+      if(t<0||t>1)continue;
+      const h=rise(j,t);
+      if(!j.approach || h<=referenceY+deckTolerance)return h;
+    }
     for(const b of banks){const h=bankHeight(b,x,z);if(h>0)return h;}
     return onMat(x,z)? .036+.014*Math.cos((z-matZone.z)*32):0;
   }
-  function surface(x,z) {
-    for(const j of jumps){const t=rampT(j,x,z);if(t>=0&&t<=1)return 'wood';}
+  function surface(x,z,referenceY=Infinity) {
+    for(const j of jumps){
+      const t=rampT(j,x,z);
+      if(t>=0&&t<=1&&(!j.approach||rise(j,t)<=referenceY+deckTolerance))return 'wood';
+    }
     for(const b of banks){if(bankRadius(b,x,z)<1)return 'gravel';}
     return onMat(x,z)?'rubber':'concrete';
   }
+  // Flattened steel vault: straight lower walls leave room for trucks abreast.
+  function vault(j,v){
+    const u=Math.min(1,Math.abs(v)/j.halfBore);
+    return 1.85+2.5*Math.sqrt(1-u*u);
+  }
+  function ceiling(x,z,referenceY){
+    for(const j of crossings){
+      const t=rampT(j,x,z);
+      if(t<0 || t>1)continue;
+      const top=rise(j,t);
+      if(top<=referenceY+deckTolerance)continue;
+      if(t>=approach && t<=1-approach){
+        if(j.type==='tunnel')return vault(j,(t-.5)*j.l);
+        const u=(x-j.x)*j.c-(z-j.z)*j.s;
+        // The underside of the steel lattice is lower at the two fascias.
+        if(Math.abs(u)>j.w/2-.28)return top-1.61;
+      }
+      return Math.max(0,top-.38);
+    }
+    return Infinity;
+  }
+  // The two bridge pickups use separate surfaces at nearly the same map position.
+  const viaduct=crossings[0];
+  const pickups=[
+    ['boost',10,-8],['cannon',-13,5],
+    ['boost',33,-56],['cannon',67,-38],
+    ['boost',74,14],['cannon',64,48],
+    ['boost',5,57],['cannon',-24,47],
+    ['boost',-67,43],['cannon',-73,-13],
+    ['boost',-43,-43],['cannon',-8,-55],
+    ['boost',viaduct.x-1.6,viaduct.z,viaduct.h],
+    ['cannon',viaduct.x+1.6,viaduct.z,0]
+  ].map(([type,x,z,referenceY],id)=>({id,type,x,y:height(x,z,referenceY),z}));
   function build(T,scene) {
     let seed=6069;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const randRange=(a,b)=>a+(b-a)*rand(), one=a=>a[Math.floor(rand()*a.length)];
     const root=new T.Group();root.name='RC workshop • arena';scene.add(root);
-    scene.background=new T.Color(0xa8aaa3);scene.fog=new T.FogExp2(0xb9b8a8,.005);
-    // Air and sun stay soft enough for the truck's undercarriage to be legible.
-    root.add(new T.HemisphereLight(0xe0eafa,0x696962,.83));
-    const key=new T.DirectionalLight(0xffdeac,2.65);
-    key.position.set(-60.8,44.8,-24);key.castShadow=true;
+    scene.background=new T.Color(0xafb9bd);scene.fog=new T.FogExp2(0xafb9bd,.0063);
+    // Warm window light and cool skylight leave concrete neutral in the shade.
+    root.add(new T.HemisphereLight(0xdbeaff,0x82796e,.94));
+    const key=new T.DirectionalLight(0xffebce,2.48);
+    key.position.set(-135,106.5,-58.5);key.castShadow=true;
     key.shadow.mapSize.set(2048,2048);
-    Object.assign(key.shadow.camera,{left:-52,right:52,top:47,bottom:-47,near:1,far:151});
+    Object.assign(key.shadow.camera,{left:-108,right:108,top:90,bottom:-90,near:1,far:312});
     key.shadow.bias=-.0003;key.shadow.normalBias=.023;key.shadow.radius=2;
     root.add(key);root.add(key.target);
-    const fill=new T.DirectionalLight(0xc6dbef,.38);fill.position.set(17,11,-22);root.add(fill);
+    const fill=new T.DirectionalLight(0xccdef2,.39);fill.position.set(17,11,-22);root.add(fill);
     function makeTex(w,h,paint,repeat=true){
       const c=document.createElement('canvas');c.width=w;c.height=h;const cx=c.getContext('2d');paint(cx,w,h);
       const tex=new T.CanvasTexture(c);if(repeat)tex.wrapS=tex.wrapT=T.RepeatWrapping;
@@ -105,7 +167,7 @@
       for(let i=0;i<10;i++){let x=rand()*w,y=rand()*h;c.strokeStyle='rgba(62,60,55,.21)';c.lineWidth=.85;c.beginPath();c.moveTo(x,y);
         for(let l=0;l<8;l++){x+=randRange(-10,22);y+=randRange(-4,16);c.lineTo(x,y);}c.stroke();}
       for(let i=0;i<20;i++){const x=rand()*w,y=rand()*h,r=randRange(8,50),g=c.createRadialGradient(x,y,1,x,y,r);g.addColorStop(0,'rgba(82,76,63,.12)');g.addColorStop(1,'rgba(90,80,70,0)');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);}
-    });concrete.repeat.set(10,9);
+    });concrete.repeat.set(19,16);
     const wood=makeTex(768,192,(c,w,h)=>{
       noise(c,w,h,[189,161,123],15);
       for(let i=0;i<300;i++){
@@ -114,16 +176,29 @@
         c.lineWidth=randRange(.45,1.65);
         for(let x=0;x<=w;x+=9){const yy=y+Math.sin(x/w*Math.PI*4+phase)*amp+Math.sin(x/w*Math.PI*8+phase)*amp*.3;x===0?c.moveTo(x,yy):c.lineTo(x,yy);}c.stroke();
       }
-      for(let i=0;i<4;i++){let x=rand()*w,y=rand()*h;for(let j=1;j<5;j++){c.beginPath();c.ellipse(x,y,5+j*5.2,1+j*.68,0,0,2*Math.PI);c.strokeStyle='rgba(94,59,32,.21)';c.stroke();}}
+      // Sweeping veneer grain is large enough to survive mipmapping in the chase view.
+      for(let i=0;i<4;i++){
+        const x=rand()*w,y=rand()*h;
+        for(let band=1;band<=5;band++){
+          c.beginPath();
+          for(let k=0;k<=48;k++){
+            const a=k*Math.PI/24,curve=Math.cos(a);
+            const px=x+(11+band*14)*curve;
+            const py=y+(1.4+band*1.65)*Math.sin(a)*(1+.40*curve)+.035*(px-x);
+            if(k)c.lineTo(px,py);else c.moveTo(px,py);
+          }
+          c.strokeStyle='rgba(96,65,41,.19)';c.lineWidth=1.25;c.stroke();
+        }
+      }
     });
-    const gravel=makeTex(256,256,(c,w,h)=>{noise(c,w,h,[134,123,105],38);for(let i=0;i<6300;i++){
-      const x=rand()*w,y=rand()*h,r=randRange(.35,2.6);c.fillStyle=one(['#958d7d','#706b62','#aba18d','#847c6f','#a49881']);c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r*.36,y-r*.9);c.lineTo(x+r,y+r*.49);c.lineTo(x-.3*r,y+.78*r);c.fill();
+    const gravel=makeTex(256,256,(c,w,h)=>{noise(c,w,h,[114,111,105],38);for(let i=0;i<6300;i++){
+      const x=rand()*w,y=rand()*h,r=randRange(.35,2.6);c.fillStyle=one(['#878680','#5f6161','#a19b90','#77766f','#96938a']);c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r*.36,y-r*.9);c.lineTo(x+r,y+r*.49);c.lineTo(x-.3*r,y+.78*r);c.fill();
     }});
     const pegTex=makeTex(160,160,(c,w,h)=>{noise(c,w,h,[142,112,81],9);for(let z=0;z<4;z++)for(let x=0;x<4;x++){let a=20+x*40,b=20+z*40;c.fillStyle='#b19068';c.beginPath();c.arc(a,b+1.6,4.2,0,7);c.fill();c.fillStyle='#554638';c.beginPath();c.arc(a,b,3.75,0,7);c.fill();}});pegTex.repeat.set(10,4);
     const basic=(color,props={})=>new T.MeshStandardMaterial({color,roughness:.83,metalness:0,...props});
     const matte=basic(0xffffff), metal=basic(0xffffff,{roughness:.48,metalness:.48}), rubber=basic(0xffffff,{roughness:.98});
     const plywood=basic(0xffffff,{map:wood}), steel=basic(0xffffff,{roughness:.33,metalness:.71});
-    const floorMat=basic(0xd4d8d6,{map:concrete,roughness:.88,envMapIntensity:.46}), pebbleMat=basic(0xffffff,{roughness:1});
+    const floorMat=basic(0xc7d1d6,{map:concrete,roughness:.91,envMapIntensity:.39}), pebbleMat=basic(0xffffff,{roughness:1});
     const pegMat=basic(0xffffff,{map:pegTex});
     // The local fallback remains fully textured on file: URLs, where WebGL may not
     // upload image elements. On HTTP blend the photograph into our clean tile.
@@ -133,7 +208,7 @@
       const image=new Image();image.onload=()=>{
         const c=tex.image.getContext('2d'),w=tex.image.width,h=tex.image.height;
         c.save();c.globalAlpha=strength;c.globalCompositeOperation='luminosity';c.drawImage(image,0,0,w,h);
-        c.globalAlpha=.46;c.globalCompositeOperation='soft-light';c.drawImage(image,0,0,w,h);c.restore();tex.needsUpdate=true;
+        c.globalAlpha=strength*.38;c.globalCompositeOperation='soft-light';c.drawImage(image,0,0,w,h);c.restore();tex.needsUpdate=true;
       };image.src=embedded||new URL(path,document.baseURI).href;
     }
     const plaster=makeTex(768,512,(c,w,h)=>{
@@ -142,7 +217,7 @@
         c.fillStyle=i%3?'rgba(75,73,65,.14)':'rgba(238,233,208,.42)';c.fillRect(x,y,randRange(.5,3.8),randRange(.4,2.7));}
       for(let i=0;i<9;i++){let x=rand()*w,y=rand()*h;c.strokeStyle='rgba(68,67,61,.19)';c.lineWidth=.85;c.beginPath();c.moveTo(x,y);
         for(let l=0;l<8;l++){x+=randRange(-8,8);y+=randRange(-1,15);c.lineTo(x,y);}c.stroke();}
-    });plaster.repeat.set(5.5,2.15);
+    });plaster.repeat.set(7.5,2.15);
     const plasterMat=basic(0xffffff,{map:plaster,envMapIntensity:.32,roughness:.96});
     blendPhotograph(concrete,'assets/floor.jpg',.48);
     blendPhotograph(plaster,'assets/wall.jpg',.55);
@@ -184,11 +259,12 @@
       },false);
       return plane(w,h,basic(0xffffff,{map:tex}),x,y,z,0,ry);
     }
-    plane(108,96,floorMat,0,-.015,0,-Math.PI/2);
+    plane(2*bounds.x+36,2*bounds.z+36,floorMat,0,-.015,0,-Math.PI/2);
     // Hairline expansion joints and faint twin tire scuffs belong to the floor, not the HUD.
-    for(const x of [-36.3,-21.2,-4.1,13.3,30.8])box(x,-.002,0,.024,.006,74,0x958f83);
-    for(const z of [-29.8,-18.3,-1.7,15.2,29.3])box(0,-.002,z,86,.006,.024,0x918c81);
-    flatTexture(768,72,60,(c,w,h)=>{
+    for(let x=-76;x<bounds.x;x+=17.3)box(x,-.002,0,.024,.006,2*bounds.z+14,0x656a6b);
+    for(let z=-62;z<bounds.z;z+=15.4)box(0,-.002,z,2*bounds.x+13,.006,.024,0x656a6b);
+    const scuffWidth=2*bounds.x-5,scuffDepth=2*bounds.z-4;
+    flatTexture(768,scuffWidth,scuffDepth,(c,w,h)=>{
       for(let i=0;i<34;i++){
         const x=randRange(-90,w+90),z=randRange(-80,h+80),r=randRange(55,330),start=rand()*Math.PI*2,len=randRange(.3,1.5);
         for(let s=0;s<2;s++) {c.strokeStyle='rgba(45,46,44,'+randRange(.08,.18)+')';c.lineWidth=randRange(1.7,3.7);c.beginPath();c.arc(x,z,r+s*18,start,start+len);c.stroke();}
@@ -199,6 +275,19 @@
         const g=c.createRadialGradient(x,y,1,x,y,sz);g.addColorStop(0,'rgba(49,43,32,.25)');g.addColorStop(.6,'rgba(79,66,45,.13)');g.addColorStop(1,'rgba(84,75,60,0)');
         c.fillStyle=g;c.fillRect(x-sz,y-sz,sz*2,sz*2);
         for(let n=0;n<6;n++){c.fillStyle='rgba(77,68,55,.14)';c.beginPath();c.arc(x+randRange(-sz,sz),y+randRange(-sz,sz),randRange(.5,2.5),0,7);c.fill();}
+      }
+      // On clear concrete, old touchdown scuffs echo the direction of each kicker.
+      for(const j of jumps.filter(j=>j.type==='kick')){
+        for(const lane of [-.76,.76]){
+          const entry=at(j,lane,1+3.8/j.l),exit=at(j,lane+.18,1+7.8/j.l);
+          if(![entry,exit].every(([x,z])=>surface(x,z)==='concrete'))continue;
+          const ax=(entry[0]/scuffWidth+.5)*w,ay=(entry[1]/scuffDepth+.5)*h;
+          const bx=(exit[0]/scuffWidth+.5)*w,by=(exit[1]/scuffDepth+.5)*h;
+          const fade=c.createLinearGradient(ax,ay,bx,by);
+          fade.addColorStop(0,'rgba(40,42,42,0)');fade.addColorStop(.15,'rgba(40,42,42,.25)');fade.addColorStop(1,'rgba(40,42,42,0)');
+          c.strokeStyle=fade;c.lineWidth=2.1;c.lineCap='round';
+          c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);c.stroke();
+        }
       }
     },0,.009,0);
     flatTexture(512,7.1,7.1,(c,w,h)=>{
@@ -212,45 +301,19 @@
     for(const s of [-1,1]){
       box(s*(bounds.x+.46),.29,0,.38,.59,(bounds.z*2+.92),0xc0a780,plywood);box(s*(bounds.x+.45),.61,0,.41,.075,(bounds.z*2+.92),0x6a716c);
       box(0,.29,s*(bounds.z+.46),(bounds.x*2+1.23),.59,.38,0xc0a780,plywood);box(0,.61,s*(bounds.z+.45),(bounds.x*2+1.23),.075,.4,0x6e756e);
-      for(let i=-30;i<=30;i+=6)box(s*(bounds.x+.24),.37,i,.12,.43,.19,0x787874,metal);
-      for(let i=-36;i<=36;i+=6)box(i,.37,s*(bounds.z+.24),.18,.43,.12,0x737973,metal);
+      for(let i=-bounds.z+3;i<bounds.z;i+=6)box(s*(bounds.x+.24),.37,i,.12,.43,.19,0x787874,metal);
+      for(let i=-bounds.x+3;i<bounds.x;i+=6)box(i,.37,s*(bounds.z+.24),.18,.43,.12,0x737973,metal);
     }
     // A real carpenter's ruler is used along the front track edge.
     const rule=makeTex(2048,128,c=>{
       c.fillStyle='#d3b27a';c.fillRect(0,0,2048,128);c.fillStyle='#423b30';c.font='bold 45px monospace';c.textAlign='left';
       for(let i=0;i<=200;i++){const x=i*10.24,h=i%10===0?52:i%5===0?35:20;c.fillRect(x,0,i%5?2:3,h);if(i%10===0)c.fillText(String(i),x+4,101);}
     },false);
-    plane(23.4,.74,basic(0xffffff,{map:rule}),-4,.019,-30.7,-Math.PI/2);
+    plane(23.4,.74,basic(0xffffff,{map:rule}),-4,.019,1.3-bounds.z,-Math.PI/2);
     // Contact shadows under props, pooled rather than one draw call per shadow.
     const aoTex=makeTex(96,96,(c,w,h)=>{const g=c.createRadialGradient(w/2,h/2,3,w/2,h/2,w/2);g.addColorStop(0,'rgba(20,21,20,.78)');g.addColorStop(.52,'rgba(32,32,28,.43)');g.addColorStop(1,'rgba(45,40,30,0)');c.fillStyle=g;c.fillRect(0,0,w,h);},false);
     const aoMat=new T.MeshBasicMaterial({map:aoTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),quad=new T.PlaneGeometry(1,1);
     function ao(x,z,rx,rz,a=0){add(quad,aoMat,0xffffff,x,.023,z,rx,rz,1,-Math.PI/2,a);}
-    // Illuminated workshop test strips. The metal frame and corner fasteners are
-    // real geometry; all six running-chevron panels share one texture transform.
-    padArrows=makeTex(256,256,(c,w,h)=>{
-      c.fillStyle='#153433';c.fillRect(0,0,w,h);
-      for(let y=0;y<h;y+=8){c.fillStyle=y%16?'#1f3938':'#284440';c.fillRect(0,y,w,1);}
-      for(const y of [-128,0,128,256]){
-        c.shadowBlur=10;c.shadowColor='#12d9b3';c.beginPath();c.moveTo(20,y+18);c.lineTo(w/2,y+65);c.lineTo(w-20,y+18);
-        c.strokeStyle='#15bfa6';c.lineWidth=17;c.lineJoin='round';c.stroke();c.shadowBlur=0;
-        c.strokeStyle='#b9ffcf';c.lineWidth=7;c.stroke();
-      }
-    });
-    padArrows.repeat.set(1,1.45);
-    const boostLight=new T.MeshBasicMaterial({map:padArrows,color:0xffffff,toneMapped:false});
-    for(const p of pads){
-      const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
-      box(p.x,.032,p.z,p.w,.064,p.l,0x353d3c,metal,0,p.yaw);
-      for(const sig of [-1,1]){
-        const u=(p.w*.5-.105)*sig;
-        box(p.x+u*c,.076,p.z-u*s,.13,.073,p.l-.17,0x96a49b,metal,0,p.yaw);
-        for(const t of [-1,1]){
-          const v=t*(p.l*.5-.19),x=p.x+c*u+s*v,z=p.z-s*u+c*v;
-          add(screwG,metal,0x485450,x,.123,z,.13,.025,.13);
-        }
-      }
-      plane(p.w-.5,p.l-.25,boostLight,p.x,.075,p.z,-Math.PI/2,p.yaw);
-    }
     // Uneven islands use a polar mesh: no rectangular transition and a zero-height rim.
     for(const b of banks){
       const vs=[],uv=[],ix=[],N=56,R=9;
@@ -259,22 +322,184 @@
       for(let r=0;r<R;r++)for(let i=0;i<N;i++){const a=r*(N+1)+i,k=a+N+1;ix.push(a,k+1,k,a,a+1,k+1);}
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vs,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();
       const mesh=new T.Mesh(g,basic(0xffffff,{map:gravel}));mesh.receiveShadow=true;root.add(mesh);
-      for(let i=0;i<155;i++){const a=rand()*6.283,f=Math.sqrt(rand())*1.07,x=b.x+Math.cos(a)*b.rx*f,z=b.z+Math.sin(a)*b.rz*f,r=randRange(.028,.115)*(1.12-.45*f);
-        add(rockG,pebbleMat,one([0x71685b,0x928977,0xa69b8a,0x89857a,0x7d7b71]),x,bankHeight(b,x,z)+.009,z,r*randRange(1,1.5),r*.59,r,rand(),rand()*4,rand());}
+      for(let i=0;i<155;i++){const a=rand()*6.283,f=Math.sqrt(rand())*1.07,x=b.x+Math.cos(a)*b.rx*f,z=b.z+Math.sin(a)*b.rz*f,r=randRange(.045,.23)*(1.23-.63*f);
+        add(rockG,pebbleMat,one([0x646363,0x8c8981,0xaea697,0x7f817d,0x6f7473]),x,bankHeight(b,x,z)+.018,z,r*randRange(1,1.5),r*.64,r,rand(),rand()*4,rand());}
     }
     // Each small physical plywood kicker has a deck, exposed laminated edges, joists,
     // support braces and a few flush metal fasteners. Deck vertices share the physics curve.
-    function at(j,u,t){let v=(t-.5)*j.l;return [j.x+j.c*u+j.s*v,j.z-j.s*u+j.c*v];}
+    function buildCrossing(j){
+      const half=j.w/2,tunnel=j.type==='tunnel';
+      const frame=tunnel?0xa35e40:0x427a76, dark=tunnel?0x70483b:0x355451;
+      const paint=tunnel?0xe5a05c:0x65afa3;
+      function beam(u1,t1,y1,u2,t2,y2,r,color,material=metal){
+        const p=at(j,u1,t1),q=at(j,u2,t2);
+        stick(p[0],y1,p[1],q[0],y2,q[1],r,color,material,false);
+      }
+      // A load-bearing slab visible from below, with coloured edge beams and
+      // deck markings. The slender marks sit flush with each incline.
+      const breaks=[0,approach,1-approach,1];
+      for(let i=1;i<breaks.length;i++){
+        const a=breaks[i-1],b=breaks[i],ha=rise(j,a),hb=rise(j,b);
+        const mid=at(j,0,(a+b)/2),run=(b-a)*j.l,slope=-Math.atan2(hb-ha,run);
+        const length=Math.hypot(run,hb-ha);
+        box(mid[0],(ha+hb)/2-.18,mid[1],j.w,.32,length,dark,metal,slope,j.a);
+        for(const side of [-1,1]){
+          const u=side*(half-.13),edge=at(j,u,(a+b)/2);
+          box(edge[0],(ha+hb)/2-.095,edge[1],.26,.24,length,frame,metal,slope,j.a);
+          const line=at(j,side*(half-.40),(a+b)/2);
+          box(line[0],(ha+hb)/2+.044,line[1],.13,.018,length,paint,matte,slope,j.a);
+        }
+        const bays=Math.round(run/2.1);
+        for(let k=0;k<bays;k++){
+          const t=a+(b-a)*(k+.5)/bays,p=at(j,0,t);
+          box(p[0],rise(j,t)+.041,p[1],j.w-.9,.015,.029,0x927c61,matte,slope,j.a);
+          box(p[0],rise(j,t)+.054,p[1],.102,.017,.83,0xeee2ba,matte,slope,j.a);
+          for(const side of [-1,1]){
+            const [x,z]=at(j,side*(half-.34),t);
+            add(screwG,metal,0x687571,x,rise(j,t)+.058,z,.09,.028,.09,slope,j.a);
+          }
+        }
+      }
+      if(tunnel)buildVault(j);
+      else{
+        // Warren girders hang below the roadway, leaving both its edges
+        // driveable and the middle of the underpass free of supports.
+        const span=1-2*approach,top=j.h-.21,bottom=j.h-1.49;
+        for(const side of [-1,1]){
+          const u=side*(half-.13);
+          beam(u,approach,bottom,u,1-approach,bottom,.12,dark);
+          for(let k=0;k<8;k++){
+            const t=approach+span*k/8,tt=approach+span*(k+1)/8;
+            beam(u,t,k%2?top:bottom,u,tt,k%2?bottom:top,.102,frame);
+            const [x,z]=at(j,u,t);
+            box(x,top-.10,z,.32,.50,.31,paint,metal,0,j.a);
+          }
+        }
+        for(const t of [approach,1-approach]){
+          beam(-half,t,j.h-.42,half,t,j.h-.42,.15,dark);
+        }
+      }
+      // Both lower routes continue past the portals. Short paired marks
+      // frame the driving line without covering the workshop's concrete.
+      const reach=tunnel?half+5:half+3;
+      for(let u=-reach;u<=reach;u+=2.4){
+        for(const side of [-1,1]){
+          const p=at(j,u,.5+side*(tunnel?4.8:4.2)/j.l);
+          box(p[0],.025,p[1],1.22,.012,.12,paint,matte,0,j.a);
+        }
+      }
+    }
+    function buildVault(j){
+      const half=j.w/2,bore=j.halfBore,segments=24;
+      const inside=basic(0xa4b2b1,{roughness:.76,metalness:.17,side:T.DoubleSide,vertexColors:true});
+      const enamel=basic(0xb46748,{roughness:.74,metalness:.14,side:T.DoubleSide});
+      const arc=[];
+      for(let k=0;k<=segments;k++){
+        const angle=Math.PI*(k/segments-.5),v=bore*Math.sin(angle);
+        arc.push({v,y:vault(j,v)});
+      }
+      function strip(material,rows){
+        const data=[],colors=[],idx=[],columns=rows[0].length;
+        for(let i=0;i<rows.length;i++){
+          for(let k=0;k<columns;k++){
+            const xyz=rows[i][k],n=i*columns+k;
+            data.push(...xyz);
+            if(material.vertexColors){
+              const daylight=Math.abs((xyz[0]-j.x)/half);
+              colors.push(.48+.52*daylight,.57+.43*daylight,.64+.36*daylight);
+            }
+            if(i&&k)idx.push(n-columns-1,n-columns,n-1,n-1,n-columns,n);
+          }
+        }
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(data,3));
+        if(colors.length)g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+        g.setIndex(idx);g.computeVertexNormals();
+        const m=new T.Mesh(g,material);m.castShadow=m.receiveShadow=true;root.add(m);
+      }
+      // Barrel-vault liner, end fascias and masonry jambs enclose the lower
+      // shortcut. Its arch is sampled from the same function as the headroom.
+      // Daylight enters through both ends of the barrel. Bake the falloff into
+      // the liner so the mouths remain readable without another shadowed light.
+      strip(inside,arc.map(({v,y})=>[-1,-.55,0,.55,1].map(u=>[j.x+half*u,y,j.z+v])));
+      for(const wall of walls){
+        box(wall.x,wall.h/2,wall.z,wall.w,wall.h,wall.l,0xe0d5c8,plasterMat);
+        for(let k=0;k<8;k++){
+          const x=j.x-half+(k+.5)*j.w/8;
+          const inner=wall.z-Math.sign(wall.z-j.z)*wall.l/2;
+          box(x,.62,inner,1.67,.17,.08,k%2?0x5c6e69:0xe6be72,metal);
+          if(k%2===1){
+            box(x,1.48,inner,.83,.20,.13,0x4d635c,metal);
+            box(x,1.48,inner,.66,.095,.15,0xffdb9c,glow);
+          }
+        }
+      }
+      for(const side of [-1,1]){
+        const faceX=j.x+side*(half+.016);
+        strip(enamel,arc.map(({v,y})=>[[faceX,y,j.z+v],[faceX,j.h-.016,j.z+v]]));
+        const lintel=at(j,side*(half+.05),.5);
+        box(lintel[0],j.h-.115,lintel[1],.13,.145,j.l*(1-2*approach),0xecc183,metal);
+        for(const dir of [-1,1]){
+          const z=j.z+dir*(bore+.27);
+          box(faceX,1.37,z,.14,2.7,.50,0x564f42,metal);
+          for(let k=0;k<4;k++)box(faceX+side*.082,.40+k*.64,z,.06,.22,.46,0xf2bd57,matte,.36);
+          const x=j.x+side*(half+2.1);
+          // Paired approach arrows point in the direction of their lane.
+          const aim=dir;
+          const az=j.z+dir*2.35;
+          stick(x-aim*.56,.038,az-.4,x+aim*.08,.038,az,.08,0xf2cf89,matte,false);
+          stick(x+aim*.08,.038,az,x-aim*.56,.038,az+.4,.08,0xf2cf89,matte,false);
+        }
+      }
+      for(let i=0;i<=6;i++){
+        const x=j.x-half+j.w*i/6,r=i%6===0?.12:.061;
+        const col=i%6===0?0xe5b465:0x657977;
+        for(let k=1;k<arc.length;k++){
+          const a=arc[k-1],b=arc[k];
+          stick(x,a.y,j.z+a.v,x,b.y,j.z+b.v,r,col,metal,false);
+        }
+        for(const end of [-1,1])box(x,.92,j.z+end*bore,.16,1.84,.12,col,metal);
+      }
+    }
+    const jumpSiding=basic(0xbda280,{map:wood,side:T.DoubleSide});
     for(let n=0;n<jumps.length;n++){
-      const j=jumps[n],steps=j.type==='bridge'?[0,.31,.69,1]:[0,.12,.25,.38,.51,.64,.77,.89,1],w=j.w/2;
+      const j=jumps[n],steps=j.approach?[0,approach,1-approach,1]
+        :j.type==='bridge'?[0,.31,.69,1]:[0,.12,.25,.38,.51,.64,.77,.89,1],w=j.w/2;
       ao(j.x,j.z,j.w+1.2,j.l+1.8,j.a);
       const vs=[],uv=[],ind=[];
-      for(let i=0;i<steps.length;i++){const t=steps[i];for(let side=0;side<2;side++){const [x,z]=at(j,side?w:-w,t);vs.push(x,rise(j,t)+.024,z);uv.push(side*1.75,t*1.65);}}
+      for(let i=0;i<steps.length;i++){const t=steps[i];for(let side=0;side<2;side++){const [x,z]=at(j,side?w:-w,t);vs.push(x,rise(j,t)+.024,z);uv.push(side*(j.w*.33),t*j.l*.18);}}
       for(let i=0;i<steps.length-1;i++){let k=i*2;ind.push(k,k+2,k+1,k+2,k+3,k+1);}
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vs,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ind);g.computeVertexNormals();
       const deck=new T.Mesh(g,plywood);deck.castShadow=deck.receiveShadow=true;root.add(deck);
       for(let k=0;k<steps.length-1;k++){const a=steps[k],b=steps[k+1],ha=rise(j,a),hb=rise(j,b);
         for(const s of [-1,1]){const p=at(j,s*w,a),q=at(j,s*w,b);stick(p[0],Math.max(.035,ha-.045),p[1],q[0],Math.max(.035,hb-.045),q[1],.053,0xd3ab72,plywood,false);}}
+      if(j.approach){
+        buildCrossing(j);
+        continue;
+      }
+      // Box in the single-level jumps so a tall launch lip cannot be
+      // mistaken for a second, driveable opening under the plywood.
+      const skirt=[],skirtUV=[],skirtIdx=[];
+      for(const side of [-1,1]){
+        const row=skirt.length/3;
+        for(let i=0;i<steps.length;i++){
+          const t=steps[i],[x,z]=at(j,side*(w-.12),t),h=rise(j,t);
+          skirt.push(x,.006,z,x,h,z);skirtUV.push(t*j.l*.18,0,t*j.l*.18,h*.26);
+          if(i){const k=row+i*2;skirtIdx.push(k-2,k-1,k,k,k-1,k+1);}
+        }
+      }
+      const skirtG=new T.BufferGeometry();
+      skirtG.setAttribute('position',new T.Float32BufferAttribute(skirt,3));
+      skirtG.setAttribute('uv',new T.Float32BufferAttribute(skirtUV,2));
+      skirtG.setIndex(skirtIdx);skirtG.computeVertexNormals();
+      const siding=new T.Mesh(skirtG,jumpSiding);
+      siding.castShadow=siding.receiveShadow=true;root.add(siding);
+      if(j.type==='kick'){
+        const [x,z]=at(j,0,.992);
+        box(x,j.h*.495,z,j.w-.22,j.h*.986,.09,0xb78d60,plywood,0,j.a);
+        const lip=at(j,0,1);
+        box(lip[0],j.h-.075,lip[1],j.w,.14,.08,0x535956,metal,0,j.a);
+      }
       for(const s of [-1,1]){
         const ds=[.11,.36,.63,.89,.985];
         for(let i=0;i<ds.length;i++){const t=ds[i],h=rise(j,t),[x,z]=at(j,s*(w-.2),t);
@@ -285,21 +510,33 @@
       for(const t of j.type==='bridge'?[.31,.69]:[.5,.992]){
         const p=at(j,0,t),h=rise(j,t);box(p[0],Math.max(.085,h-.125),p[1],j.w-.13,.18,.14,0xbf9662,plywood,0,j.a);
       }
-      // Alternating hazard tape along the lip is visible from both chase directions.
-      if(j.type!=='bridge')for(let k=0;k<12;k++){const p=at(j,(k+.5)*j.w/12-w,.986);
-        box(p[0],rise(j,.986)+.039,p[1],j.w/12*.994,.014,.16,k%2?0x473f32:0xe9b247,matte,-Math.atan(j.h*1.5/j.l),j.a);}
+      if(j.type==='kick'){
+        const t=1-.2/j.l,angle=-Math.atan(j.h*(.5+t)/j.l);
+        for(let k=0;k<12;k++){
+          const p=at(j,(k+.5)*j.w/12-w,t);
+          box(p[0],rise(j,t)+.044,p[1],j.w/12*.994,.014,.36,k%2?0x353837:0xf0cd75,matte,angle,j.a);
+        }
+      }
       for(const k of [.24,.49,.73]){const p=at(j,0,k);box(p[0],rise(j,k)+.03,p[1],j.w*.97,.013,.012,0x9d7a52,matte,0,j.a);}
     }
     box(matZone.x,.022,matZone.z,matZone.w,.044,matZone.l,0x474a44,rubber);
-    for(let n=-10;n<=10;n++)box(matZone.x,.047,matZone.z+n*.131,matZone.w-.09,.02,.062,0x52534c,rubber);
+    for(let n=-16;n<=16;n++)box(matZone.x,.047,matZone.z+n*.131,matZone.w-.09,.02,.062,0x52534c,rubber);
     for(const o of obstacles){
-      ao(o.x,o.z,o.r*3,o.r*3);let num=o.r>.9?3:2;
+      ao(o.x,o.z,o.r*3,o.r*3);
+      if(o.kind==='pier'){
+        cyl(o.x,o.h/2,o.z,o.r,o.h,0x65746c,metal);
+        cyl(o.x,.1,o.z,o.r+.12,.20,0xaaa79a);
+        for(const y of [.48,.87])if(y<o.h)cyl(o.x,y,o.z,o.r+.008,.16,0xe1b35a);
+        cyl(o.x,o.h+.10,o.z,o.r+.11,.20,0x414f4b,metal);
+        continue;
+      }
+      let num=o.r>.9?3:2;
       for(let i=0;i<num;i++){const y=.19+i*.34;add(tyreG,rubber,i%2?0x474742:0x363936,o.x,y,o.z,o.r/1.26,o.r/1.26,.66,-Math.PI/2);
         add(thinRing,rubber,0x585852,o.x,y+.133,o.z,o.r*.87,o.r*.87,.53,-Math.PI/2);}
       cyl(o.x,.019,o.z,o.r*.72,.024,0x494941,rubber);
     }
     // Full-sized room: these props remain outside the perimeter. Their scale is the joke.
-    placeModule(0,0,47/33,41/31);
+    placeModule(0,0,(bounds.x+9)/33,(bounds.z+9)/31);
     const wall=0xd4d2c8,trim=0x59645f,frame=0x6a796f;
     box(0,11.8,31,67,23.7,.6,wall,plasterMat);box(0,11.8,-31,67,23.7,.6,0xd3cfc6,plasterMat);
     box(33,11.8,0,.7,23.7,62,0xcbd1c7,plasterMat);box(-33,4.2,0,.65,8.4,62,0xd1d2c9,plasterMat);
@@ -360,7 +597,7 @@
     const lightMat=new T.MeshBasicMaterial({map:lightPattern,transparent:true,opacity:.73,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
     for(const z of [-14.3,4.5,19]){let m=plane(25,12.6,lightMat,-12.1,.018,z,-Math.PI/2,-.43);m.renderOrder=1;}
     // Workbench: honey-coloured butcher block, stout legs, aprons, tools and tiny hardware.
-    placeModule(0,10);
+    placeModule(0,bounds.z-22);
     const benchX=5.2,benchZ=27.55;
     ao(benchX,27.7,35,10);ao(-21,26.95,15,5.2);ao(27.4,13.8,9,10);
     for(const xx of [-8.7,4.8,18.9])ao(xx,25.9,4.1,4.6);
@@ -508,9 +745,9 @@
       add(thinRing,metal,0x7c8377,mid,low,z+.28,.62,.62,.8);
       stick(mid,low,z+.38,mid+.53,low-.59,z+.38,.079,0x8e9287);box(mid+.53,low-.59,z+.6,.53,.15,.64,0x3f4540,rubber);
     }
-    placeModule(-5.3,10);bicycle(-25.1,4.31,26.45);
+    placeModule(-9.5,bounds.z-22);bicycle(-25.1,4.31,26.45);
     // Rolling tool chest at the right wall with drawer pulls, casters and tan shop rags.
-    placeModule(14.2,0);
+    placeModule(bounds.x-23.8,0);
     const bx=27.95,bz=13.8;
     box(bx,4.34,bz,5.65,6.82,6.04,0x89553f,metal);
     box(bx,7.89,bz,5.92,.34,6.35,0x5d5a50,rubber);
@@ -519,7 +756,7 @@
     for(const xx of [bx-1.87,bx+1.87])for(const zz of [bz-2.08,bz+2.08])cyl(xx,.56,zz,.52,.45,0x3a3b36,rubber,0,0,Math.PI/2);
     tin(bx+.5,8.1,bz+.8,.71,1.62,0x9b8e63);
     // Storage shelves with dark blue parts bins at left, folded cardboard/pallets at right.
-    placeModule(-14,0);
+    placeModule(24-bounds.x,0);
     for(const x of [-30.9,-27.5])for(const z of [-17.2,-4.5])box(x,5.23,z,.26,10.4,.23,0x6d8078,metal);
     for(const y of [1.01,4.32,7.61,10.23])box(-29.2,y,-10.85,3.83,.24,13.22,0xbb9b71,plywood);
     for(let row=0;row<3;row++)for(let j=0;j<4;j++){
@@ -528,13 +765,13 @@
       box(-27.97,y+.17,z,.023,.47,.86,0xc4bea4);box(-27.96,y+.65,z,.06,.1,2.7,0x53675f);
     }
     // Broad roll-up door behind the player's start; a full match has no empty direction.
-    placeModule(0,-10);
+    placeModule(0,22-bounds.z);
     box(0,6.45,-30.35,29.3,12.9,.43,0x858c80,metal);
     for(let i=0;i<16;i++){const y=.52+i*.78;box(0,y,-30.075,28.74,.65,.18,i%2?0x91998a:0x969c8f,metal);box(0,y-.31,-29.97,28.8,.067,.095,0x727c72,metal);}
     for(const xx of [-14.6,14.6])box(xx,6.54,-30.03,.57,13.1,.78,0x667367,metal);
     for(const xx of [-8.4,-2.8,2.8,8.4]){box(xx,9.96,-29.91,3.77,.91,.16,0x525e58);box(xx,9.96,-29.80,3.46,.63,.1,0xb8c9c1);}
     label('ПОЛИГОН','ЗОНА МОДЕЛЕЙ',7.0,2.34,-21,8.7,-30.59,0,['#d0c29c','#51584d']);
-    placeModule(14,0);
+    placeModule(bounds.x-24,0);
     for(let i=0;i<6;i++){const z=-13-i*.53;box(29.35,3.52,z,3.5,7.2,.36,i%2?0xc2a177:0xb69b77,plywood,.12,0,.07);}
     // Batch repeated fasteners, planks, rocks, pipes and wheels by shared geometry+material.
     let drawCalls=0,instances=0;
@@ -551,5 +788,5 @@
     root.userData.instances=instances;root.userData.batches=drawCalls;
     return root;
   }
-  world.GarageArena={build,height,surface,obstacles,bounds,spawn,pads,animate};
+  world.GarageArena={build,height,surface,ceiling,obstacles,walls,crossings,jumps,bounds,spawn,pickups};
 })(typeof window!=='undefined'?window:globalThis);

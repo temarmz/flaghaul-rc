@@ -2,8 +2,8 @@
 (function (root) {
   "use strict";
   const H = 1 / 90, G = 27.5, GOAL = 60, GUARD = 2, TAU = Math.PI * 2;
-  const RULES = Object.freeze({goal:GOAL, protection:GUARD, mineCd:8, oilCd:11, mineLife:19, oilLife:13, padBoost:1.15, repick:1.15});
-  const LX = [.82, -.82, .82, -.82], LZ = [.80, .80, -.82, -.82], R = .43;
+  const RULES = Object.freeze({goal:GOAL, protection:GUARD, mineCd:8, oilCd:11, mineLife:19, oilLife:13, boostDuration:1.15, maxBoost:3, boostRespawn:8, cannonRespawn:12, repick:1.15});
+  const LX = [.82, -.82, .82, -.82], LZ = [.80, .80, -.82, -.82], R = .43, CAB_HEIGHT = 1.65;
   const HOME = [[0,-11],[-11,-3],[11,4],[-6,13]];
   const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
   const decay = (v,target,rate,dt) => target + (v-target)*Math.exp(-rate*dt);
@@ -12,41 +12,45 @@
   const EMPTY = Object.freeze({});
   function create(arena, opts) {
     opts = opts || {};
-    const floor = (x,z) => arena.height(x,z);
-    const surf = (x,z) => arena.surface ? arena.surface(x,z) : "concrete";
+    const floor = (x,z,y) => arena.height(x,z,y);
+    const surf = (x,z,y) => arena.surface ? arena.surface(x,z,y) : "concrete";
     const bx=arena.bounds.x, bz=arena.bounds.z, obstacles=arena.obstacles||[];
-    const pads=arena.pads||[];
-    const sim = {cars:[], scores:[0,0,0,0], hazards:[], flag:{x:0,z:0}, owner:-1, hold:0, protection:0, winner:-1, time:0, events:[], step, reset, recover, previewDrive};
-    let debt=0, contacts=new Float64Array(16), nextHazard=1, humanMask=1;
+    const walls=arena.walls||[], crossings=arena.crossings||[];
+    const sim = {cars:[], scores:[0,0,0,0], hazards:[], pickups:[], shots:[], flag:{x:0,y:0,z:0}, owner:-1, hold:0, protection:0, winner:-1, time:0, events:[], step, reset, recover, previewDrive};
+    let debt=0, contacts=new Float64Array(16), nextHazard=1, nextShot=1, humanMask=1;
     const held=new Uint8Array(4), queued=new Uint8Array(4);
     const edgeBits=i=>(i.jump?1:0)|(i.mine?2:0)|(i.oil?4:0);
     let previewing=false;
     function event(type, car, from, strength) {
       if(previewing)return;
       if(sim.events.length > 200) sim.events.splice(0,100);
-      sim.events.push({type,car,from:from===undefined?-1:from,strength:strength||0});
+      const e={type,car,from:from===undefined?-1:from,strength:strength||0};
+      sim.events.push(e);return e;
     }
     function makeCar(id) {
       const [x,z]=HOME[id], yaw=Math.atan2(-x,-z), y=floor(x,z);
       return {id,x,z,y,yaw,pitch:0,roll:0,steer:0,speed:0,wheelSpin:0,
-        wheelY:[R,R,R,R],vx:0,vz:0,vy:0,grounded:true,boost:0,boosting:false,boostTime:0,padIndex:-1,
+        wheelY:[R,R,R,R],vx:0,vz:0,vy:0,grounded:true,boost:0,boosting:false,boostTime:0,boostCharges:0,cannonReady:false,aimTarget:-1,turretYaw:yaw,jumpLift:0,
         vPitch:0,vRoll:0,yawV:0,air:0,jumpDelay:0,impactDelay:0,mineCd:0,oilCd:0,skid:0,skidDir:1,repick:0,weaponGap:0,
         evadeDir:1,evadePhase:id*1.72,aiJump:0,aiDelay:.32+id*.20,reverseFor:0,
-        stuckTime:0,grip:1,recoveryDelay:0,airImpact:0,surface:"concrete"};
+        stuckTime:0,grip:1,recoveryDelay:0,airImpact:0,surface:"concrete",route:null,escapeAfter:0};
     }
     function reset(){
       sim.owner=-1; sim.hold=sim.protection=sim.time=0; sim.winner=-1;
       sim.cars.splice(0,sim.cars.length,...HOME.map((_,i)=>makeCar(i)));
-      sim.events.length=0; sim.hazards.length=0;sim.scores.fill(0);
+      sim.events.length=0; sim.hazards.length=0;sim.shots.length=0;sim.scores.fill(0);
+      sim.pickups.splice(0,sim.pickups.length,...(arena.pickups||[]).map(p=>({...p,cooldown:0})));
       sim.flag.x=arena.spawn?arena.spawn.x:0;sim.flag.z=arena.spawn?arena.spawn.z:0;
-      contacts.fill(-10); debt=0;nextHazard=1;humanMask=1;held.fill(0);queued.fill(0);
+      sim.flag.y=floor(sim.flag.x,sim.flag.z,0);
+      contacts.fill(-10); debt=0;nextHazard=nextShot=1;humanMask=1;held.fill(0);queued.fill(0);
       return sim;
     }
     function changeOwner(id) {
       const previous=sim.owner, c=sim.cars[id];
       sim.owner=id; sim.hold=sim.scores[id]; sim.protection=GUARD;
-      const theta=Math.hypot(c.x,c.z)>2 ? Math.atan2(c.z/15,c.x/19) : c.evadePhase;
-      const tx=-19*Math.sin(theta), tz=15*Math.cos(theta);
+      const rx=bx*.73,rz=bz*.72;
+      const theta=Math.hypot(c.x,c.z)>2 ? Math.atan2(c.z/rz,c.x/rx) : c.evadePhase;
+      const tx=-rx*Math.sin(theta), tz=rz*Math.cos(theta);
       c.evadeDir=(tx*Math.sin(c.yaw)+tz*Math.cos(c.yaw)>=0)?1:-1;
       c.evadePhase=theta;
       event(previous===-1?'capture':'steal',id,previous);
@@ -54,14 +58,14 @@
     function drop(c,from) {
       if(sim.owner!==c.id||sim.protection>0)return;
       sim.owner=-1;sim.hold=0;sim.protection=0;
-      sim.flag.x=c.x;sim.flag.z=c.z;c.repick=RULES.repick;event('drop',c.id,from);
+      sim.flag.x=c.x;sim.flag.z=c.z;sim.flag.y=floor(c.x,c.z,c.y);c.repick=RULES.repick;event('drop',c.id,from);
     }
     function deploy(c,type) {
       const cd=type==='mine'?'mineCd':'oilCd';
       if(c[cd]>0)return;
       const back=1.77, x=clamp(c.x-Math.sin(c.yaw)*back,-bx+1,bx-1),
         z=clamp(c.z-Math.cos(c.yaw)*back,-bz+1,bz-1);
-      const h={id:nextHazard++,type,x,z,owner:c.id,armed:false,life:type==='mine'?RULES.mineLife:RULES.oilLife,
+      const h={id:nextHazard++,type,x,z,y:floor(x,z,c.y),owner:c.id,armed:false,life:type==='mine'?RULES.mineLife:RULES.oilLife,
         arm:type==='mine'?.42:.27, hits:0};
       sim.hazards.push(h);c[cd]=RULES[cd];c.weaponGap=1.25;event(type,c.id);
     }
@@ -69,7 +73,7 @@
       for(let i=sim.hazards.length-1;i>=0;i--){
         const h=sim.hazards[i];h.life-=dt;h.arm-=dt;h.armed=h.arm<=0;
         if(h.armed&&h.life>0){
-          const mine=h.type==='mine',r=mine?1.26:1.58,ground=floor(h.x,h.z);
+          const mine=h.type==='mine',r=mine?1.26:1.58,ground=h.y;
           for(const c of sim.cars){
             if(c.id===h.owner||h.hits&(1<<c.id)||Math.abs(c.y-ground)>.55||distance(c,h)>r)continue;
             h.hits|=1<<c.id;const sign=((c.id+h.id)%2)?1:-1;
@@ -81,7 +85,9 @@
               const lateral=clamp(Math.abs(c.speed)*.27,1.75,4.2);
               c.vx+=Math.cos(c.yaw)*lateral*sign;c.vz-=Math.sin(c.yaw)*lateral*sign;
             }
-            event(mine?'trapmine':'trapoil',c.id,h.owner,mine?.95:.65);drop(c,h.owner);
+            const hit=event(mine?'trapmine':'trapoil',c.id,h.owner,mine?.95:.65);
+            if(sim.owner===c.id)hit.flagResult=sim.protection>0?'guarded':'dropped';
+            drop(c,h.owner);
             if(mine)break;
           }
         }
@@ -102,7 +108,7 @@
       let danger=Infinity,tail=false;
       for(const e of sim.cars)if(e!==c){
         const dx=e.x-c.x,dz=e.z-c.z,dd=Math.hypot(dx,dz);
-        if(dd>17)continue;
+        if(dd>17||Math.abs(c.y-e.y)>2)continue;
         if(dd<6.1 && (dx*Math.sin(c.yaw)+dz*Math.cos(c.yaw))<-.24*dd)tail=true;
         const ts=c.id===3?[.32,.56,.81,1.11]:[.40,.73];
         for(const t of ts){
@@ -116,18 +122,99 @@
       if(c.oilCd<=0)return 2;
       return c.mineCd<=0?1:0;
     }
-    function pad(c) {
-      let on=-1;
-      if(c.grounded)for(let i=0;i<pads.length;i++){
-        const p=pads[i],co=Math.cos(p.yaw||0),si=Math.sin(p.yaw||0),dx=c.x-p.x,dz=c.z-p.z;
-        if(Math.abs(dx*co-dz*si)<=p.w/2&&Math.abs(dx*si+dz*co)<=p.l/2){on=i;break;}
+    function canCollect(c,p) {
+      return p.type==='boost'?c.boostCharges<RULES.maxBoost:!c.cannonReady;
+    }
+    function collect(dt) {
+      for(const p of sim.pickups){
+        p.cooldown=Math.max(0,p.cooldown-dt);
+        if(p.cooldown>1e-8)continue;
+        p.cooldown=0;
+        let collector=null,near=1.76;
+        for(const c of sim.cars){
+          if(!canCollect(c,p)||Math.abs(c.y-p.y)>1.16)continue;
+          const d=distance(c,p);
+          if(d<near){collector=c;near=d;}
+        }
+        if(!collector)continue;
+        if(p.type==='boost')collector.boostCharges++;
+        else {collector.cannonReady=true;collector.turretYaw=collector.yaw;}
+        p.cooldown=p.type==='boost'?RULES.boostRespawn:RULES.cannonRespawn;
+        Object.assign(event('pickup',collector.id),{item:p.type,pickup:p.id});
       }
-      if(on>=0&&on!==c.padIndex&&c.boostTime<=.15){
-        const speed=Math.hypot(c.vx,c.vz),tx=speed>1?c.vx/speed:Math.sin(c.yaw),
-          tz=speed>1?c.vz/speed:Math.cos(c.yaw),speed2=Math.min(23,Math.max(8.7,speed+6.6));
-        c.vx=tx*speed2;c.vz=tz*speed2;c.boostTime=RULES.padBoost;event('pad',c.id);
+    }
+    function boost(c) {
+      if(c.boostCharges<=0||c.boostTime>0)return;
+      c.boostCharges--;
+      const speed=Math.hypot(c.vx,c.vz),tx=speed>1?c.vx/speed:Math.sin(c.yaw),
+        tz=speed>1?c.vz/speed:Math.cos(c.yaw),speed2=Math.min(23,Math.max(8.7,speed+6.6));
+      c.vx=tx*speed2;c.vz=tz*speed2;c.boostTime=RULES.boostDuration;event('boost',c.id);
+    }
+    function targetFor(c) {
+      if(sim.owner>=0&&sim.owner!==c.id)return sim.cars[sim.owner];
+      let target=null,nearest=Infinity;
+      for(const other of sim.cars){
+        if(c===other)continue;
+        const d=Math.hypot(other.x-c.x,other.y-c.y,other.z-c.z);
+        if(d<nearest){nearest=d;target=other;}
       }
-      c.padIndex=on;c.boosting=c.boostTime>0;c.boost=c.boostTime/RULES.padBoost;
+      return target;
+    }
+    function aim(c,dt) {
+      if(!c.cannonReady){c.aimTarget=-1;c.turretYaw=c.yaw;return;}
+      const target=targetFor(c);
+      c.aimTarget=target.id;
+      const desired=Math.atan2(target.x-c.x,target.z-c.z);
+      c.turretYaw=ang(c.turretYaw+clamp(ang(desired-c.turretYaw),-7*dt,7*dt));
+    }
+    const SHOT_SPEED=30, SHOT_LIFE=1.7, SHOT_RADIUS=.17;
+    function fire(c) {
+      if(!c.cannonReady||c.aimTarget<0)return;
+      const t=sim.cars[c.aimTarget],yaw=c.turretYaw;
+      const x=c.x+.98*Math.sin(yaw),z=c.z+.98*Math.cos(yaw),y=c.y+1.79;
+      const pitch=Math.atan2(t.y+.86-y,Math.max(.5,Math.hypot(t.x-x,t.z-z)));
+      const shot={id:nextShot++,owner:c.id,target:t.id,x,y,z,yaw,pitch,life:SHOT_LIFE};
+      sim.shots.push(shot);c.cannonReady=false;c.aimTarget=-1;
+      event('fire',c.id,t.id).shot=shot.id;
+    }
+    function hitsScenery(x,y,z) {
+      if(Math.abs(x)>bx||Math.abs(z)>bz||y-SHOT_RADIUS<=floor(x,z,-Infinity))return true;
+      if(arena.ceiling){
+        const underside=arena.ceiling(x,z,-Infinity);
+        if(y+SHOT_RADIUS>=underside&&y-SHOT_RADIUS<=floor(x,z))return true;
+      }
+      for(const w of walls)if(y-SHOT_RADIUS<w.h&&Math.abs(x-w.x)<w.w/2+SHOT_RADIUS&&Math.abs(z-w.z)<w.l/2+SHOT_RADIUS)return true;
+      for(const o of obstacles){
+        if(Math.hypot(x-o.x,z-o.z)>o.r+SHOT_RADIUS)continue;
+        if(!Number.isFinite(o.h)||y-SHOT_RADIUS<=floor(o.x,o.z,-Infinity)+o.h)return true;
+      }
+      return false;
+    }
+    function advanceShots(dt) {
+      for(let i=sim.shots.length-1;i>=0;i--){
+        const s=sim.shots[i],t=sim.cars[s.target],dx=t.x-s.x,dz=t.z-s.z;
+        // A brief opening curve assists close shots. After that, dodging across
+        // the firing line works and a stationary truck is still reachable.
+        const turn=2.8*dt*clamp((s.life-.96)/.34,0,1);
+        s.yaw=ang(s.yaw+clamp(ang(Math.atan2(dx,dz)-s.yaw),-turn,turn));
+        const elevation=Math.atan2(t.y+.86-s.y,Math.hypot(dx,dz));
+        s.pitch+=clamp(elevation-s.pitch,-turn,turn);
+        const vx=Math.sin(s.yaw)*Math.cos(s.pitch),vz=Math.cos(s.yaw)*Math.cos(s.pitch);
+        s.x+=vx*SHOT_SPEED*dt;s.y+=Math.sin(s.pitch)*SHOT_SPEED*dt;s.z+=vz*SHOT_SPEED*dt;
+        s.life-=dt;
+        let spent=s.life<=0||hitsScenery(s.x,s.y,s.z);
+        if(!spent)for(const car of sim.cars){
+          if(car.id===s.owner||s.y<car.y-.04||s.y>car.y+CAB_HEIGHT+.18)continue;
+          const x=s.x-car.x,z=s.z-car.z,cs=Math.cos(car.yaw),sn=Math.sin(car.yaw);
+          if(Math.abs(x*cs-z*sn)>1.05||Math.abs(x*sn+z*cs)>1.42)continue;
+          car.vx+=vx*4.1;car.vz+=vz*4.1;car.grip=.62;
+          car.vRoll+=clamp(vx*cs-vz*sn,-1,1)*.52;
+          const hit=event('shotHit',car.id,s.owner,.74);
+          hit.shot=s.id;if(sim.owner===car.id)hit.flagResult=sim.protection>0?'guarded':'dropped';
+          drop(car,s.owner);spent=true;break;
+        }
+        if(spent)sim.shots.splice(i,1);
+      }
     }
     // Recovery puts a truck back on its wheels within the same local patch.
     // The carrier cannot use it to teleport with the flag or cancel a chase.
@@ -139,8 +226,11 @@
       for(let ring=0;ring<=4;ring++) for(let k=0;k<(ring?12:1);k++){
         const a=TAU*k/12, x=clamp(sx+ring*Math.sin(a),-bx+2,bx-2),
           z=clamp(sz+ring*Math.cos(a),-bz+2,bz-2);
-        if(obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.r+1.6)) continue;
-        const h=floor(x,z), slope=Math.max(Math.abs(floor(x+1,z)-h),Math.abs(floor(x,z+1)-h));
+        const h=floor(x,z,c.y);
+        if(arena.ceiling&&arena.ceiling(x,z,c.y)<h+CAB_HEIGHT+.18)continue;
+        if(obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.r+1.6 && (!Number.isFinite(o.h)||h<=floor(o.x,o.z,-Infinity)+o.h)))continue;
+        if(walls.some(w=>h<w.h&&Math.abs(w.x-x)<w.w/2+1.45&&Math.abs(w.z-z)<w.l/2+1.45))continue;
+        const slope=Math.max(Math.abs(floor(x+1,z,h)-h),Math.abs(floor(x,z+1,h)-h));
         const cost=ring*.22+slope*3;if(cost<bestCost){best={x,z,h};bestCost=cost;}
       }
       if(!best) return false;
@@ -148,6 +238,56 @@
       c.vx=c.vz=c.vy=c.vPitch=c.vRoll=c.pitch=c.roll=c.yawV=c.speed=0;
       c.yaw=Math.atan2(-c.x,-c.z); c.grounded=false;c.air=0;c.stuckTime=0;
       c.recoveryDelay=2;return true;
+    }
+    // Visit the ramp toe or the tunnel mouth when a straight chase would put
+    // the truck underneath its target or against a tunnel wall.
+    function crossingWaypoint(c,target){
+      for(const j of crossings){
+        const halfW=j.w/2,halfL=j.l/2;
+        const local=(p)=>[(p.x-j.x)*j.c-(p.z-j.z)*j.s,(p.x-j.x)*j.s+(p.z-j.z)*j.c];
+        const point=(u,v)=>({x:j.x+j.c*u+j.s*v,z:j.z-j.s*u+j.c*v});
+        const [u,v]=local(c),side=u<0?-1:1,end=v<0?-1:1;
+        let kind='';
+        if(target){
+          const [tu,tv]=local(target);
+          if(Math.abs(tu)<=halfW && Math.abs(tv)<halfL-2){
+            const deck=floor(target.x,target.z);
+            if(deck>1.3 && target.y>=deck-.8){
+              const ownDeck=floor(c.x,c.z);
+              if(!(Math.abs(u)<halfW&&Math.abs(v)<halfL&&ownDeck>1&&c.y>=ownDeck-.8))kind='deck';
+            }else if(j.type==='tunnel' && Math.abs(tv)<halfL*(1-2*j.approach) &&
+                     (Math.abs(v)>halfL*(1-2*j.approach)-1.4||c.y>2))kind='tunnel';
+          }
+        }else if(c.route?.bridge===j&&c.route.kind==='escape'&&c.route.owner===sim.owner){
+          kind='escape';
+        }else if(sim.time>=c.escapeAfter&&Math.abs(u)<halfW+3 && Math.abs(Math.abs(v)-halfL)<4 &&
+                 (Math.sin(c.yaw)*j.s+Math.cos(c.yaw)*j.c)*end<.25){
+          kind='escape';
+        }
+        if(!kind)continue;
+        if(c.route?.bridge!==j||c.route.kind!==kind||c.route.owner!==sim.owner||sim.time>c.route.until){
+          const via=[];
+          if(kind==='deck'){
+            if(Math.abs(v)<halfL+1){
+              if(Math.abs(u)<halfW+1)via.push(point(side*(halfW+4.5),v));
+              via.push(point(side*(halfW+4.5),end*(halfL+4.5)));
+            }
+            via.push(point(0,end*(halfL+4.5)),point(0,end*(halfL*.63)));
+          }else if(kind==='tunnel'){
+            if(Math.abs(u)<halfW+2)via.push(point(side*(halfW+4.5),v));
+            via.push(point(side*(halfW+4.5),0),point(0,0));
+          }else{
+            via.push(point(0,end*(halfL-4)),point(0,-end*(halfL+4)));
+          }
+          c.route={bridge:j,kind,owner:sim.owner,via,until:sim.time+20};
+        }
+        const via=c.route.via;
+        while(via.length&&distance(c,via[0])<2.8)via.shift();
+        if(via.length)return via[0];
+        if(kind==='escape')c.escapeAfter=sim.time+12;
+        break;
+      }
+      c.route=null;return null;
     }
     function bot(c,dt) {
       const id=c.id, t=sim.time, owner=sim.owner;
@@ -166,7 +306,7 @@
           if(d<9) {const w=(9-d)*.75/d;sideX+=dx*w;sideZ+=dz*w;}
         }
         tx=clamp(tx+sideX,-bx+3,bx-3);tz=clamp(tz+sideZ,-bz+3,bz-3);
-        targetSpeed=14.1;avoid=1.15;
+        targetSpeed=13;avoid=1.15;
       } else if(owner>=0) {
         const e=sim.cars[owner];dist=distance(c,e);
         // One direct tackler, two wider lines. Swerving out of a pincer must be possible.
@@ -193,11 +333,30 @@
         if(hop)c.aiJump=4.8+id*.8;
         targetSpeed=10.5+id*.43-rank*.27;avoid=.73;
       }
+      // Pick up useful equipment along the route without abandoning a close tackle.
+      let detour=null;
+      if(owner===id||distance(c,sim.flag)>12){
+        let allowance=4.2;
+        const routeLength=Math.hypot(tx-c.x,tz-c.z);
+        for(const p of sim.pickups){
+          if(p.cooldown>0||!canCollect(c,p)||Math.abs(c.y-p.y)>1.2)continue;
+          const d=distance(c,p);
+          if(d>13)continue;
+          const extra=d+Math.hypot(tx-p.x,tz-p.z)-routeLength+.14*d;
+          if(extra<allowance){detour=p;allowance=extra;}
+        }
+        if(detour){tx=detour.x;tz=detour.z;}
+      }
+      if(crossings.length){
+        const waypoint=crossingWaypoint(c,detour||(owner===id?null:(owner<0?sim.flag:sim.cars[owner])));
+        if(waypoint){tx=waypoint.x;tz=waypoint.z;hop=false;}
+      }
       let dx=tx-c.x,dz=tz-c.z; dist=Math.hypot(dx,dz)||.001;dx/=dist;dz/=dist;
       // Local steering around solid props; ramps remain intentional driveable routes.
       for(const o of obstacles){
         const ox=o.x-c.x,oz=o.z-c.z,ahead=ox*dx+oz*dz,side=ox*dz-oz*dx;
         if(ahead<-.15||ahead>o.r+3.7||Math.abs(side)>o.r+1.65)continue;
+        if(Number.isFinite(o.h)&&c.y>floor(o.x,o.z,-Infinity)+o.h+.03)continue;
         const sign=side===0?(id%2?1:-1):Math.sign(side);
         const w=avoid*(1-Math.max(0,ahead)/(o.r+3.7))*(1-Math.abs(side)/(o.r+1.65))*2.7;
         const oxDir=dx;dx-=dz*w*sign;dz+=oxDir*w*sign;
@@ -209,14 +368,17 @@
       if(c.reverseFor>0){c.reverseFor-=dt;return {steer:-clamp(error*1.8,-1,1),throttle:-.88};}
       targetSpeed*=1-.42*clamp((Math.abs(error)-.28)/1.35,0,1);
       const throttle=clamp(.19+(targetSpeed-c.speed)*.43,-.35,1);
-      const weapon=botWeapon(c);
+      const weapon=botWeapon(c),aimed=sim.cars[c.aimTarget];
+      const fireAt=aimed&&distance(c,aimed)<(Math.abs(aimed.speed)<2?27:13)&&
+        Math.abs(ang(Math.atan2(aimed.x-c.x,aimed.z-c.z)-c.turretYaw))<.15&&
+        (sim.owner!==aimed.id||sim.protection<.1);
       return {throttle,steer:clamp(error*1.7,-1,1),mine:weapon===1,oil:weapon===2,
-        jump:hop,brake:Math.abs(error)>1.3&&c.speed>8};
+        jumpPress:hop,jump:hop,fire:!!fireAt,boostUse:c.boostCharges>0&&c.boostTime<=0&&dist>10&&Math.abs(error)<.26,brake:Math.abs(error)>1.3&&c.speed>8};
     }
     // Advance a detached guest truck against the same terrain and chassis physics.
     // Contacts with other trucks, jumps, traps and pickups wait for the host.
     function previewDrive(car,input,seconds) {
-      const motion={throttle:input.throttle,steer:input.steer,brake:input.brake};
+      const motion={throttle:input.throttle,steer:input.steer,brake:input.brake,jump:input.jump};
       previewing=true;
       try {
         for(let left=Math.min(.28,seconds); left>1e-6; left-=H) drive(car,motion,Math.min(H,left));
@@ -240,7 +402,7 @@
       const bodyP=Math.sin(ps),bodyR=Math.sin(rs);
       for(let i=0;i<4;i++){
         const wx=c.x+LX[i]*lx+LZ[i]*fx,wz=c.z+LX[i]*lz+LZ[i]*fz;
-        const h=floor(wx,wz),base=c.y+LX[i]*bodyR+LZ[i]*bodyP, d=h-base;
+        const base=c.y+LX[i]*bodyR+LZ[i]*bodyP,h=floor(wx,wz,base),d=h-base;
         const normalV=c.vy+LX[i]*c.vRoll+LZ[i]*c.vPitch;
         if(d>-.23){
           // Do not suck the wheels into a slope after leaving its lip.
@@ -257,11 +419,12 @@
         }
         c.air=0;c.airImpact=0;
       }
-      pad(c);
+      if(input.boostUse)boost(c);
+      c.boosting=c.boostTime>0;c.boost=c.boostTime/RULES.boostDuration;
       const groundBlend=c.grounded?clamp(supports/2,0,1):0;
       let fwd=c.vx*fx+c.vz*fz, side=c.vx*lx+c.vz*lz;
       c.grip=c.skid>0?.19:decay(c.grip,1,2.1,dt);
-      c.surface=surf(c.x,c.z);
+      c.surface=surf(c.x,c.z,c.y);
       const grip=(c.surface==='gravel'? .74:c.surface==='wood'?.91:c.surface==='rubber'?1.09:1);
       const forwardBefore=fwd;
       const cap=c.boosting?22.5:15.9;
@@ -289,21 +452,48 @@
       c.pitch=clamp(c.pitch+c.vPitch*dt,-.80,.80);c.roll=clamp(c.roll+c.vRoll*dt,-.83,.83);
       if((Math.abs(c.pitch)>.79&&c.vPitch*c.pitch>0))c.vPitch*=.45;
       if((Math.abs(c.roll)>.82&&c.vRoll*c.roll>0))c.vRoll*=.45;
-      if(input.jump&&c.grounded&&c.jumpDelay<=0){
+      if(input.jumpPress&&c.grounded&&c.jumpDelay<=0){
         c.vy=Math.max(0,c.vy)+8.15+Math.min(1.0,Math.abs(fwd)*.048);
         c.vPitch+=.34; c.jumpDelay=1.30;c.grounded=false;c.air=.02;fy=-G;
-        event('jump',c.id,-1,.72);
+        c.jumpLift=.16;event('jump',c.id,-1,.72);
+      }else if(c.jumpLift>0){
+        if(input.jump&&c.vy>0){fy+=7.8;c.jumpLift=Math.max(0,c.jumpLift-dt);}
+        else c.jumpLift=0;
       }
+      const oldX=c.x,oldZ=c.z,oldY=c.y;
       c.vy+=fy*dt;c.y+=c.vy*dt;c.x+=c.vx*dt;c.z+=c.vz*dt;
-      const hh=floor(c.x,c.z);
+      if(arena.ceiling){
+        let roof=arena.ceiling(c.x,c.z,oldY);
+        if(roof<Infinity&&roof<floor(c.x,c.z,oldY)+CAB_HEIGHT){
+          // A low beam can be approached sideways but the cab cannot drive through it.
+          const dx=c.x-oldX,dz=c.z-oldZ,length=Math.hypot(dx,dz);
+          if(length){c.x=oldX;c.z=oldZ;sceneryImpact(c,-dx/length,-dz/length,0);}
+          roof=arena.ceiling(c.x,c.z,oldY);
+        }
+        if(c.y+CAB_HEIGHT>roof){
+          c.y=roof-CAB_HEIGHT;
+          if(c.vy>3&&c.impactDelay<=0){event('hit',c.id,-1,Math.min(1,c.vy/12));c.impactDelay=.37;}
+          c.vy=Math.min(0,c.vy);
+        }
+      }
+      const hh=floor(c.x,c.z,oldY);
       // Chassis skid plate is the last line of support at hard crests.
       if(c.y<hh-.42){c.y=hh-.42;c.vy=Math.max(0,c.vy);}
       c.speed=c.vx*Math.sin(c.yaw)+c.vz*Math.cos(c.yaw);
       c.wheelSpin=(c.wheelSpin+(c.grounded?fwd:decay(fwd,throttle*8,1,dt))*dt/R)%TAU;
       collideScenery(c);
     }
+    // Contact corrections come after driving and must respect the same roof clearance.
+    function trySeparate(c,dx,dz){
+      const x=c.x+dx,z=c.z+dz;
+      if(arena.ceiling){
+        const roof=arena.ceiling(x,z,c.y);
+        if(roof<Infinity&&roof<floor(x,z,c.y)+CAB_HEIGHT)return false;
+      }
+      c.x=x;c.z=z;return true;
+    }
     function sceneryImpact(c,nx,nz,penetration){
-      c.x+=nx*penetration;c.z+=nz*penetration;
+      if(penetration>0)trySeparate(c,nx*penetration,nz*penetration);
       const vn=c.vx*nx+c.vz*nz;
       if(vn>=0)return;
       c.vx-=1.31*vn*nx;c.vz-=1.31*vn*nz;
@@ -317,8 +507,17 @@
       if(c.z>ez)sceneryImpact(c,0,-1,c.z-ez);else if(c.z< -ez)sceneryImpact(c,0,1,-ez-c.z);
       for(const o of obstacles){
         const dx=c.x-o.x,dz=c.z-o.z,min=o.r+.92,d2=dx*dx+dz*dz;
-        if(d2>=min*min || (Number.isFinite(o.h)&&c.y>floor(o.x,o.z)+o.h+.03))continue;
+        if(d2>=min*min || (Number.isFinite(o.h)&&c.y>floor(o.x,o.z,-Infinity)+o.h+.03))continue;
         const d=Math.sqrt(d2);sceneryImpact(c,d?dx/d:1,d?dz/d:0,min-d);
+      }
+      for(const w of walls){
+        if(c.y>w.h+.03)continue;
+        const wx=c.x-w.x,wz=c.z-w.z,hx=w.w/2,hz=w.l/2;
+        const dx=wx-clamp(wx,-hx,hx),dz=wz-clamp(wz,-hz,hz),d=Math.hypot(dx,dz);
+        if(d>=.92||floor(c.x-dx,c.z-dz,c.y)>w.h)continue;
+        if(d>0)sceneryImpact(c,dx/d,dz/d,.92-d);
+        else if(hx-Math.abs(wx)<hz-Math.abs(wz))sceneryImpact(c,wx>=0?1:-1,0,hx-Math.abs(wx)+.92);
+        else sceneryImpact(c,0,wz>=0?1:-1,hz-Math.abs(wz)+.92);
       }
     }
     // Separating-axis contact for two oriented pickup footprints.
@@ -344,7 +543,11 @@
       const push=Math.max(0,vrel)*.73+(fresh?.40:0)+(stomp?2:0);
       a.vx-=nx*push;a.vz-=nz*push;b.vx+=nx*push;b.vz+=nz*push;
       const sep=stomp?.13:(depth+.008)*.505;
-      a.x-=nx*sep;a.z-=nz*sep;b.x+=nx*sep;b.z+=nz*sep;
+      const shiftX=nx*sep,shiftZ=nz*sep;
+      const movedA=trySeparate(a,-shiftX,-shiftZ),movedB=trySeparate(b,shiftX,shiftZ);
+      // When one cab is against a beam, resolve the overlap on the free side.
+      if(!movedA&&movedB)trySeparate(b,shiftX,shiftZ);
+      if(!movedB&&movedA)trySeparate(a,-shiftX,-shiftZ);
       if(stomp){
         top.vy=Math.max(3.9,Math.min(6.6,-top.vy*.5));
         top.y=Math.max(top.y,lower.y+1.08);lower.vRoll+=.75*(nx>0?1:-1);
@@ -363,30 +566,34 @@
       sim.time+=H; const prior=sim.owner;
       sim.protection=Math.max(0,sim.protection-H);
       if(sim.protection<1e-8)sim.protection=0;
+      let firing=0;
       for(const c of sim.cars) {
         let action;
         if(humanMask&(1<<c.id)){
           const bits=queued[c.id];queued[c.id]=0;
-          action=Object.assign({},actions[c.id],{jump:!!(bits&1),mine:!!(bits&2),oil:!!(bits&4)});
+          action=Object.assign({},actions[c.id],{jumpPress:!!(bits&1),mine:!!(bits&2),oil:!!(bits&4),boostUse:!!(bits&8),fire:!!(bits&16)});
         }else action=bot(c,H);
-        drive(c,action,H);
+        drive(c,action,H);if(action.fire)firing|=1<<c.id;
       }
       hazards(H);
+      advanceShots(H);
       for(let i=0;i<4;i++)for(let j=i+1;j<4;j++)collide(sim.cars[i],sim.cars[j]);
       if(sim.owner===-1){
         let near=1.66, pick=-1;
         for(const c of sim.cars){
           const d=distance(c,sim.flag);
-          if(c.repick<=0&&d<near&&c.y<floor(sim.flag.x,sim.flag.z)+1.55){near=d;pick=c.id;}
+          if(c.repick<=0&&d<near&&Math.abs(c.y-sim.flag.y)<1.55){near=d;pick=c.id;}
         }
         if(pick!==-1)changeOwner(pick);
       }
       if(sim.owner>=0){
-        const id=sim.owner;sim.flag.x=sim.cars[id].x;sim.flag.z=sim.cars[id].z;
+        const id=sim.owner;sim.flag.x=sim.cars[id].x;sim.flag.z=sim.cars[id].z;sim.flag.y=sim.cars[id].y;
         if(id===prior)sim.scores[id]=Math.min(GOAL,sim.scores[id]+H);
         if(sim.scores[id]>GOAL-1e-8){sim.scores[id]=GOAL;sim.winner=id;event('win',id);}
         sim.hold=sim.scores[id];
       }
+      collect(H);
+      for(const c of sim.cars){aim(c,H);if(firing&(1<<c.id))fire(c);}
     }
     function step(dt,input,remoteInputs=EMPTY){
       if(sim.winner!==-1 || !Number.isFinite(dt) || dt<=0)return;
@@ -396,7 +603,11 @@
           humanMask|=1<<id;actions[id]=remoteInputs[id]||EMPTY;
         }
         if(humanMask&(1<<id)){
-          const b=edgeBits(actions[id]);queued[id]|=b&~held[id];held[id]=b;
+          const command=actions[id],buttons=edgeBits(command);
+          // Both local and remote controls already emit one boost/fire pulse per
+          // press. Two adjacent render frames can each contain a genuine press.
+          queued[id]|=(buttons&~held[id])|(command.jumpPress?1:0)|(command.boostUse?8:0)|(command.fire?16:0);
+          held[id]=buttons;
         }else held[id]=queued[id]=0;
       }
       debt+=Math.min(.2,dt);

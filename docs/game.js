@@ -4,10 +4,13 @@ const choices=[['#b74529','Кирпичный'],['#288d97','Бирюзовый']
 const pilotNames=['Ведущий','Искра','Бур','Шмель'];
 const store={get(k,d){try{return localStorage.getItem('garage-ctf.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('garage-ctf.'+k,v)}catch{}}};
 let livery=Math.max(0,Math.min(3,Number(store.get('color','0'))||0)), muted=store.get('mute','0')==='1', far=store.get('camera','0')==='1';
-let fleet=null,mode='menu',pausedFrom='',dialogContext='',loading=false,renderer,scene,cam,sim,visuals=[],flag,stageBuilt=false,visualClock=0,last=0,cd=0,cdLast=-1,calloutUntil=0,activeInput={},playerColors=[],best=[0,0,0,0],lastOwner=-1,lastHold=0,camYaw=0,camFloor=0,fxBag,skids,clockUI=0,perfSlow=0,reduceGuestShadows=false,drawShadow=0;
-const keys=new Set(), touch=new Set(), modal=$('#modal'), map=$('#map'), mctx=map.getContext('2d');let radarFloor,trapVisual,lobby,round=0,netClock=0,lastNet=-1,netEvents=[],easeCars=[],netRecover=false,remoteRecover={},roundStamp=0;
+let fleet=null,mode='menu',pausedFrom='',dialogContext='',loading=false,renderer,scene,cam,sim,visuals=[],flag,stageBuilt=false,visualClock=0,last=0,cd=0,cdLast=-1,calloutUntil=0,activeInput={},playerColors=[],camYaw=0,camFloor=0,fxBag,skids,clockUI=0,perfSlow=0,reduceGuestShadows=false,drawShadow=0;
+const presses=new Set();
+const actions={Space:'jump',ShiftLeft:'boostUse',ShiftRight:'boostUse',KeyF:'fire',KeyQ:'mine',KeyE:'oil'};
+const keys=new Set(), touch=new Set(), modal=$('#modal'), map=$('#map'), mctx=map.getContext('2d');let radarFloor,trapVisual,powerVisual,lobby,round=0,netClock=0,lastNet=-1,netEvents=[],easeCars=[],netRecover=false,remoteRecover={},roundStamp=0;
+let recentHits=[],hitSequence=0,lastSeenHit=0,joinedAt=-1;
 const guestMotion=GarageGuestMotion.create();
-const dynamicFields="yawV vPitch vRoll air airImpact skid skidDir grip boostTime padIndex jumpDelay".split(" ");
+const dynamicFields="yawV vPitch vRoll air airImpact skid skidDir grip boostTime jumpDelay jumpLift".split(" ");
 const carFields='x y z yaw pitch roll steer speed wheelSpin vx vz vy boost mineCd oilCd'.split(' ');
 const me=()=>lobby?.net?.role==='guest'?Math.max(0,lobby.net.slot):0;
 function pilot(id){if(id===me())return 'Ты';if(id===0)return 'Ведущий';return lobby?.net?.slots.includes(id)?'Пилот '+(id+1):pilotNames[id]}
@@ -17,19 +20,80 @@ const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function modeTo(s){mode=s;document.body.dataset.mode=s;$('#hud').hidden=s==='menu';$('#pause').hidden=!(s==='play'||s==='countdown');if(s==='menu'){A.enabled(false);$('#stage').style.visibility='hidden'}else $('#stage').style.visibility='visible'}
 function mute(v){muted=v;store.set('mute',v?'1':'0');A.mute(v);$('#sound use').setAttribute('href',v?'#i-muted':'#i-sound');$('#sound').setAttribute('aria-label',v?'Включить звук':'Выключить звук');$('#sound').setAttribute('aria-pressed',String(!v))}
 mute(muted);
-function clearInput(){keys.clear();touch.clear();for(const b of document.querySelectorAll('.touch .pressed'))b.classList.remove('pressed')}
+function clearInput(){keys.clear();touch.clear();presses.clear();for(const b of document.querySelectorAll('[data-input].pressed'))b.classList.remove('pressed')}
 function panel(context,label,title,html,buttons){dialogContext=context;$('#dialog-label').textContent=label;$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=html;const row=$('#dialog-actions');row.replaceChildren();for(const [text,fn,primary] of buttons){let b=document.createElement('button');b.type='button';b.textContent=text;b.className=primary?'primary':'minor';b.onclick=fn;row.append(b)}if(!modal.open)modal.showModal();row.querySelector('button')?.focus()}
 function closePanel(){if(modal.open)modal.close();dialogContext='';document.activeElement?.blur()}
 function help(){const origin=mode;panel('help','ПАМЯТКА ПИЛОТА','Управление',$('#instructions').innerHTML,[['Понятно',()=>{if(origin==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()},true]])}
 function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':'ЗАЕЗД ПРИОСТАНОВЛЕН',guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':'Время матча остановлено.')+'</p>',[['Продолжить',resume,true],['Управление',help,false],['В гараж',home,false]])}
-function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
-function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
+function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
+function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
 function home(){lobby?.close();closePanel();modeTo('menu');clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true;$('#start').focus()}
-function announce(t,seconds=1.6){$('#callout').textContent=t;$('#callout').classList.add('show');calloutUntil=visualClock+seconds}
+function announce(t,seconds=1.6,force=false){
+ const el=$('#callout');
+ if(!force&&el.classList.contains('impact')&&visualClock<calloutUntil)return;
+ el.className='show';el.textContent=t;calloutUntil=visualClock+seconds;
+}
+function announceImpact(e){
+ const el=$('#callout');
+ el.className='show impact';
+ el.textContent=e.type==='trapmine'?'Наезд на мину':'Занос на масле';
+ calloutUntil=visualClock+1.15;
+}
+function guardRemaining(){
+ const age=lobby?.net?.role==='guest'&&mode==='play'?(performance.now()-roundStamp)/1000:0;
+ return Math.max(0,sim.protection-age);
+}
 function buildSwatches(){const parent=$('#colors');parent.replaceChildren();choices.forEach(([c,n],i)=>{let b=document.createElement('button');b.className='swatch';b.style.setProperty('--swatch',c);b.title=n;b.setAttribute('aria-label',n);b.setAttribute('aria-pressed',String(livery===i));b.onclick=()=>{livery=i;store.set('color',String(i));for(const [j,x] of [...parent.children].entries())x.setAttribute('aria-pressed',String(i===j))};parent.append(b)})}
 function makeEnvironment(T){let el=document.createElement('canvas');el.width=256;el.height=128;let c=el.getContext('2d'),g=c.createLinearGradient(0,0,0,128);g.addColorStop(0,'#a49e8c');g.addColorStop(.38,'#dccaaa');g.addColorStop(.53,'#797467');g.addColorStop(.74,'#908777');g.addColorStop(1,'#968e80');c.fillStyle=g;c.fillRect(0,0,256,128);c.fillStyle='#ffefd5';for(let x of [22,49,76,103])c.fillRect(x,27,21,30);c.fillStyle='#4a4b41';c.fillRect(139,44,58,18);let tex=new T.CanvasTexture(el);tex.colorSpace=T.SRGBColorSpace;tex.mapping=T.EquirectangularReflectionMapping;const pm=new T.PMREMGenerator(renderer);const rt=pm.fromEquirectangular(tex);scene.environment=rt.texture;pm.dispose();tex.dispose();scene.userData.envTarget=rt}
-function createFX(T){const N=100;let p=new Float32Array(N*3),sz=new Float32Array(N),al=new Float32Array(N),v=new Float32Array(N*3),life=new Float32Array(N),geo=new T.BufferGeometry();p.fill(-999);geo.setAttribute('position',new T.BufferAttribute(p,3).setUsage(T.DynamicDrawUsage));geo.setAttribute('size',new T.BufferAttribute(sz,1).setUsage(T.DynamicDrawUsage));geo.setAttribute('alpha',new T.BufferAttribute(al,1).setUsage(T.DynamicDrawUsage));let mat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{scale:{value:300}},vertexShader:'attribute float size;attribute float alpha;varying float a;uniform float scale;void main(){a=alpha;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=min(52.,size*scale/max(1.,-mv.z));}',fragmentShader:'varying float a;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(.71,.64,.49,(1.-smoothstep(.05,1.,r))*a);}' });let mesh=new T.Points(geo,mat);mesh.frustumCulled=false;scene.add(mesh);let k=0;
-return {resize(){mat.uniforms.scale.value=innerHeight*renderer.getPixelRatio()*.9},burst(c,n){if(reduceMotion)return;for(let i=0;i<n;i++){let j=(k++)%N,t=j*3;life[j]=.4+Math.random()*.32;p[t]=c.x+(Math.random()-.5)*1.5-Math.sin(c.yaw)*.65;p[t+1]=c.y+.15;p[t+2]=c.z+(Math.random()-.5)*1.2-Math.cos(c.yaw)*.65;v[t]=(Math.random()-.5)*1.9-c.vx*.12;v[t+1]=.42+Math.random()*.7;v[t+2]=(Math.random()-.5)*1.9-c.vz*.12}},tick(dt){for(let j=0;j<N;j++){if(life[j]<=0){al[j]=0;continue}life[j]-=dt;let t=j*3;p[t]+=v[t]*dt;p[t+1]+=v[t+1]*dt;p[t+2]+=v[t+2]*dt;sz[j]=.18+(.75-life[j])*.67;al[j]=Math.min(.31,life[j]*.5)}for(let i of ['position','size','alpha'])geo.attributes[i].needsUpdate=true}}}
+function createFX(T){
+ const N=120,geo=new T.BufferGeometry(),velocity=new Float32Array(N*3),life=new Float32Array(N);
+ const palette={dust:0,mine:1,oil:2};
+ function attribute(name,dimension){
+   const data=new Float32Array(N*dimension);
+   geo.setAttribute(name,new T.BufferAttribute(data,dimension).setUsage(T.DynamicDrawUsage));
+   return data;
+ }
+ const position=attribute('position',3),size=attribute('size',1),alpha=attribute('alpha',1),kind=attribute('kind',1);
+ const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{scale:{value:300}},
+   vertexShader:`attribute float size,alpha,kind;
+     varying float opacity,style;uniform float scale;
+     void main(){opacity=alpha;style=kind;vec4 eye=modelViewMatrix*vec4(position,1.);
+       gl_Position=projectionMatrix*eye;gl_PointSize=min(52.,size*scale/max(1.,-eye.z));}`,
+   fragmentShader:`varying float opacity,style;
+     void main(){float r=length(gl_PointCoord-.5)*2.;
+       vec3 color=vec3(.71,.64,.49);float edge=.05;
+       if(style>.5){edge=.56;color=style<1.5?mix(vec3(1.,.98,.70),vec3(1.,.36,.06),r):mix(vec3(.50,.40,.48),vec3(.15,.105,.15),r);}
+       gl_FragColor=vec4(color,(1.-smoothstep(edge,1.,r))*opacity);}`
+ });
+ const mesh=new T.Points(geo,mat);mesh.frustumCulled=false;scene.add(mesh);let cursor=0;
+ return {
+   resize(){mat.uniforms.scale.value=innerHeight*renderer.getPixelRatio()*.9},
+   reset(){life.fill(0);alpha.fill(0);geo.attributes.alpha.needsUpdate=true},
+   burst(c,n,type='dust'){
+     if(reduceMotion)return;
+     const dust=type==='dust',mine=type==='mine',sn=Math.sin(c.yaw),cs=Math.cos(c.yaw);
+     for(let i=0;i<n;i++){
+       const j=cursor++%N,t=j*3,side=(i%2?1:-1)*(.68+Math.random()*.25),forward=(Math.random()-.5)*1.5;
+       life[j]=.40+Math.random()*.32;kind[j]=palette[type];
+       position[t]=c.x+side*cs+forward*sn;position[t+1]=c.y+(dust?.14:.29);position[t+2]=c.z-side*sn+forward*cs;
+       const outward=side*(dust?.9:mine?4:3),along=(Math.random()-.5)*(mine?6:2);
+       velocity[t]=cs*outward+sn*along-c.vx*.12;velocity[t+2]=-sn*outward+cs*along-c.vz*.12;
+       velocity[t+1]=dust?.42+Math.random()*.7:(mine?2.2:1.6)+Math.random()*2.9;
+     }
+     geo.attributes.kind.needsUpdate=true;
+   },
+   tick(dt){
+     for(let j=0;j<N;j++){
+       if(life[j]<=0){alpha[j]=0;continue}
+       life[j]=Math.max(0,life[j]-dt);const t=3*j;
+       position[t]+=velocity[t]*dt;position[t+1]+=velocity[t+1]*dt;position[t+2]+=velocity[t+2]*dt;
+       if(kind[j]===0){size[j]=.18+(.75-life[j])*.67;alpha[j]=Math.min(.31,life[j]*.5)}
+       else {velocity[t+1]-=11*dt;size[j]=(kind[j]===1?.06:.11)+life[j]*.06;alpha[j]=Math.min(.95,life[j]*4)}
+     }
+     for(const key of ['position','size','alpha'])geo.attributes[key].needsUpdate=true;
+   }
+ };
+}
 // Small rubber deposits stay attached to the sampled lane, including the wooden ramps.
 function makeSkids(T){
  const N=380, buf=new Float32Array(N*18), tint=new Float32Array(N*18), geom=new T.BufferGeometry(), prev=Array(8).fill(null);let cursor=0,count=0;
@@ -39,65 +103,474 @@ function makeSkids(T){
  return {reset(){cursor=count=0;prev.fill(null);geom.setDrawRange(0,0)},tick(cars){
  let dirty=false;
  for(const c of cars){const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),slip=Math.abs(c.vx*cs-c.vz*sn);
- for(let side=0;side<2;side++){const i=c.id*2+side,ox=side?-.82:.82, radius=.091, x=c.x+cs*ox-sn*.81,z=c.z-sn*ox-cs*.81,y=GarageArena.height(x,z)+.038;
+ for(let side=0;side<2;side++){const i=c.id*2+side,ox=side?-.82:.82, radius=.091, x=c.x+cs*ox-sn*.81,z=c.z-sn*ox-cs*.81,y=GarageArena.height(x,z,c.y)+.038;
  const active=c.grounded&&c.surface!=='gravel'&&(slip>2.1||c.boosting&&Math.abs(c.speed)<8||Math.abs(c.steer)>.65&&Math.abs(c.speed)>9);
  if(!active){prev[i]=null;continue}const q=prev[i],r=[x-cs*radius,y,z+sn*radius,x+cs*radius,y,z-sn*radius];if(q){const d=Math.hypot(q[0]-r[0],q[2]-r[2]);if(d<.13)continue;if(d<1.6&&Math.abs(q[1]-r[1])<.52){const j=(cursor++%N)*18, list=[q[0],q[1],q[2],q[3],q[4],q[5],r[0],r[1],r[2],r[0],r[1],r[2],q[3],q[4],q[5],r[3],r[4],r[5]];buf.set(list,j);const a=.08+Math.random()*.045;for(let n=0;n<18;n++)tint[j+n]=a;count=Math.min(N,count+1);dirty=true}}prev[i]=r}}
  if(dirty){posAttr.needsUpdate=colorAttr.needsUpdate=true;geom.setDrawRange(0,count*6)}
  }};
 }
-function buildStage(){if(stageBuilt)return;const T=window.THREE;if(!T||!window.GarageArena||!window.GarageTrucks||!window.GarageSim)throw Error('Не удалось загрузить файлы гаража.');renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.55));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;$('#stage').replaceChildren(renderer.domElement);scene=new T.Scene();cam=new T.PerspectiveCamera(54,1,.09,128);GarageArena.build(T,scene);trapVisual=GarageHazards.create(T,scene,GarageArena);makeEnvironment(T);flag=GarageTrucks.createFlag(T);scene.add(flag);flag.position.set(0,GarageArena.height(0,0),0);fxBag=createFX(T);skids=makeSkids(T);sim=GarageSim.create(GarageArena);radarFloor=makeRadarFloor();stageBuilt=true;resize();renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();A.enabled(false);modeTo('error');panel('error','ГРАФИКА','Потеряна связь с GPU','<p class="dialog-text">Перезагрузи игру, чтобы восстановить трёхмерную сцену.</p>',[['Перезагрузить',()=>location.reload(),true]])})}
+// Soft contact at each tyre is still visible where the roof blocks the sun.
+function makeWheelContacts(T){
+ const patches=16, corners=[[-.43,-.56],[-.43,.56],[.43,-.56],[.43,.56]];
+ const pos=new T.BufferAttribute(new Float32Array(patches*4*3),3).setUsage(T.DynamicDrawUsage);
+ const opacity=new T.BufferAttribute(new Float32Array(patches*4),1).setUsage(T.DynamicDrawUsage);
+ const geom=new T.BufferGeometry(),uv=[],indices=[];
+ for(let i=0;i<patches;i++){
+   const k=i*4;
+   uv.push(-1,-1,-1,1,1,-1,1,1);
+   indices.push(k,k+1,k+2,k+2,k+1,k+3);
+ }
+ geom.setAttribute('position',pos);geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ geom.setAttribute('strength',opacity);geom.setIndex(indices);geom.setDrawRange(0,0);
+ const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
+   vertexShader:`attribute float strength;varying float shade;varying vec2 footprint;
+     void main(){shade=strength;footprint=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+   fragmentShader:`varying float shade;varying vec2 footprint;
+     void main(){float fade=1.-smoothstep(.015,1.,dot(footprint,footprint));
+       gl_FragColor=vec4(.055,.058,.06,shade*fade*fade);}`});
+ const mesh=new T.Mesh(geom,mat);mesh.name='Tyre contact shadows';mesh.frustumCulled=false;mesh.renderOrder=2;
+ scene.add(mesh);
+ return function updateContacts(models){
+   let count=0;
+   for(const model of models){
+     const body=model.group.position,yaw=model.group.rotation.y,sn=Math.sin(yaw),cs=Math.cos(yaw);
+     for(const {carrier} of model.wheels){
+       const wheel=carrier.position,x=body.x+cs*wheel.x+sn*wheel.z,z=body.z-sn*wheel.x+cs*wheel.z;
+       const tread=body.y+wheel.y-.43,floor=GarageArena.height(x,z,tread),gap=tread-floor;
+       if(gap<-.36||gap>=.5)continue;
+       const turn=yaw+carrier.rotation.y,si=Math.sin(turn),co=Math.cos(turn);
+       let sum=0,largestStep=0;
+       for(let j=0;j<4;j++){
+         const [side,forward]=corners[j],px=x+co*side+si*forward,pz=z-si*side+co*forward;
+         const h=GarageArena.height(px,pz,floor);
+         pos.setXYZ(4*count+j,px,h+.037,pz);
+         sum+=h;largestStep=Math.max(largestStep,Math.abs(h-floor));
+       }
+       // A quad must follow one continuous surface, even alongside a deck edge.
+       if(largestStep>.48||Math.abs(sum*.25-floor)>.07)continue;
+       const strength=.52*(1-Math.max(0,gap)*2)**2;
+       opacity.array.fill(strength,count*4,count*4+4);count++;
+     }
+   }
+   geom.setDrawRange(0,6*count);mesh.visible=count>0;
+   if(count){pos.needsUpdate=true;opacity.needsUpdate=true}
+ };
+}
+let updateWheelContacts;
+function buildStage(){if(stageBuilt)return;const T=window.THREE;if(!T||!window.GarageArena||!window.GarageTrucks||!window.GarageSim)throw Error('Не удалось загрузить файлы гаража.');renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.55));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;$('#stage').replaceChildren(renderer.domElement);scene=new T.Scene();cam=new T.PerspectiveCamera(54,1,.09,280);cam.name='Chase camera';GarageArena.build(T,scene);trapVisual=GarageHazards.create(T,scene,GarageArena);powerVisual=GaragePowerups.create(T,scene,GarageArena);makeEnvironment(T);flag=GarageTrucks.createFlag(T);scene.add(flag);flag.position.set(0,GarageArena.height(0,0),0);fxBag=createFX(T);skids=makeSkids(T);sim=GarageSim.create(GarageArena);radarFloor=makeRadarFloor();stageBuilt=true;resize();renderer.domElement.addEventListener('webglcontextlost',graphicsLost)}
+function graphicsLost(event){
+ event.preventDefault();
+ pauseGame();
+ clearInput();
+ A.enabled(false);
+ modeTo('error');
+ panel('graphics-lost','ГРАФИКА','Потеряна связь с GPU',
+   '<p class="dialog-text">Перезагрузи игру, чтобы восстановить трёхмерную сцену.</p>',
+   [['Перезагрузить',()=>location.reload(),true]]);
+}
 function resize(){if(!stageBuilt)return;renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/Math.max(1,innerHeight);cam.fov=cam.aspect<.86?66:54;cam.updateProjectionMatrix();fxBag.resize()}
-function makeCars(paint=livery){if(!fleet){fleet=choices.map(([color],i)=>{const v=GarageTrucks.create(THREE,color,i);scene.add(v.group);return v})}const ids=[paint,...[0,1,2,3].filter(i=>i!==paint)];playerColors=ids.map(i=>choices[i][0]);visuals=ids.map(i=>fleet[i])}
-function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();sim.reset();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];best=[0,0,0,0];lastHold=0;lastOwner=-1;cd=2.8;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;$('#protected').hidden=true;modeTo('countdown');updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
-function updateModel(dt){GarageArena.animate?.(visualClock);trapVisual.update(sim.hazards,visualClock);const guest=lobby?.net?.role==='guest';
+function makeCars(paint=livery){if(!fleet){fleet=choices.map(([color],i)=>{const v=GarageTrucks.create(THREE,color,i);scene.add(v.group);return v})}const ids=[paint,...[0,1,2,3].filter(i=>i!==paint)];playerColors=ids.map(i=>choices[i][0]);visuals=ids.map(i=>fleet[i]);
+ if(!updateWheelContacts)updateWheelContacts=makeWheelContacts(THREE);
+ for(const v of visuals)v.hitRemaining=0;
+ fxBag.reset();$('#callout').className='';
+ recentHits=[];hitSequence=0;lastSeenHit=0;joinedAt=-1;
+}
+function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();sim.reset();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=2.8;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
+function updateModel(dt){const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);powerVisual.update(sim.pickups,sim.shots,visualClock);const guest=lobby?.net?.role==='guest';
  if(guest)easeCars=guestMotion.frame(sim,me(),activeInput,performance.now(),dt);
  for(let i=0;i<4;i++){const draw=guest?easeCars[i]:sim.cars[i];
- GarageTrucks.update(visuals[i],draw,dt,visualClock,sim.owner===i,sim.owner===i&&sim.protection>0)}
- flag.visible=sim.owner<0;if(flag.visible){flag.position.set(sim.flag.x,GarageArena.height(sim.flag.x,sim.flag.z),sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
+ GarageTrucks.update(visuals[i],draw,dt,visualClock,sim.owner===i,charge)}
+ updateWheelContacts(visuals);
+ flag.visible=sim.owner<0;if(flag.visible){flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
 const vec={};
 function point(n){return vec[n]||(vec[n]=new THREE.Vector3())}
-function chase(dt,snap=false){const c=(lobby?.net?.role==='guest'&&easeCars[me()])||sim.cars[me()],fac=snap?1:smooth(6.6,dt),face=snap?1:smooth(6.9,dt);camYaw+=ang(c.yaw-camYaw)*face;let dx=Math.sin(camYaw),dz=Math.cos(camYaw),ratio=cam.aspect<.80?1.18:1;const dist=(far?8.8:5.65)*ratio+cap(Math.abs(c.speed)*.05,0,.98),shoulder=cam.aspect<.86?.27:1.04,tx=c.x-dx*dist+dz*shoulder,tz=c.z-dz*dist-dx*shoulder;let safeH=GarageArena.height(tx,tz)+.72;camFloor=lerp(camFloor,Math.max(c.y,GarageArena.height(c.x,c.z)-.1),snap?1:smooth(7.5,dt));const lift=far?5.0:3.34;let eye=point('eye').set(tx,Math.max(safeH,camFloor+lift+Math.abs(c.speed)*.012),tz);cam.position.lerp(eye,fac);cam.position.y=Math.max(cam.position.y,GarageArena.height(cam.position.x,cam.position.z)+.55);const aim=point('aim').set(c.x+dx*2.15-dz*.25,camFloor+.75,c.z+dz*2.15+dx*.25);cam.lookAt(aim)}
+// Keep the sight line from the bed to the camera inside the same passage.
+function clearCameraBoom(car, pivot, eye){
+ const arena=GarageArena, reach=Math.hypot(eye.x-pivot.x,eye.z-pivot.z);
+ const steps=Math.max(1,Math.ceil(reach/.42));
+ const onDeck=arena.surface(car.x,car.z,car.y)==='wood' && car.y>=arena.height(car.x,car.z)-.8;
+ if(!onDeck){
+   // The eye may be outside the far portal even while its sight line crosses the roof.
+   for(let i=1;i<=steps;i++){
+     const t=i/steps,x=lerp(pivot.x,eye.x,t),z=lerp(pivot.z,eye.z,t);
+     const roof=arena.ceiling(x,z,car.y);
+     if(roof>pivot.y+.3)eye.y=Math.min(eye.y,pivot.y+(roof-.3-pivot.y)/t);
+   }
+ }
+ for(let i=1;i<=steps;i++){
+   const t=i/steps,x=lerp(pivot.x,eye.x,t),z=lerp(pivot.z,eye.z,t),y=lerp(pivot.y,eye.y,t);
+   const wall=arena.walls.some(w=>y<w.h+.2 && Math.abs(x-w.x)<w.w/2+.18 && Math.abs(z-w.z)<w.l/2+.18);
+   const pier=arena.obstacles.some(o=>o.kind==='pier' && y<o.h+.18 && (x-o.x)**2+(z-o.z)**2<(o.r+.18)**2);
+   if(wall||pier||y<arena.height(x,z,y)+.24||Math.abs(x)>arena.bounds.x+1.4||Math.abs(z)>arena.bounds.z+1.4){
+     eye.lerp(pivot,1-(i-1)/steps);
+     break;
+   }
+ }
+}
+function chase(dt,snap=false){
+ const c=(lobby?.net?.role==='guest'&&easeCars[me()])||sim.cars[me()];
+ camYaw+=ang(c.yaw-camYaw)*(snap?1:smooth(6.9,dt));
+ const dx=Math.sin(camYaw),dz=Math.cos(camYaw),narrow=cam.aspect<.86;
+ const dist=(far?8.8:5.65)*(cam.aspect<.80?1.18:1)+cap(Math.abs(c.speed)*.05,0,.98);
+ const shoulder=narrow?.27:1.04,tx=c.x-dx*dist+dz*shoulder,tz=c.z-dz*dist-dx*shoulder;
+ camFloor=lerp(camFloor,Math.max(c.y,GarageArena.height(c.x,c.z,c.y)-.1),snap?1:smooth(7.5,dt));
+ const high=camFloor+(far?5:3.34)+Math.abs(c.speed)*.012;
+ const eye=point('eye').set(tx,Math.max(high,GarageArena.height(tx,tz,c.y)+.72),tz);
+ const pivot=point('pivot').set(c.x,c.y+1.2,c.z);
+ if(!snap && cam.position.distanceToSquared(pivot)<4*dist*dist)eye.lerp(cam.position,1-smooth(6.6,dt));
+ clearCameraBoom(c,pivot,eye);
+ cam.position.copy(eye);
+ cam.lookAt(point('aim').set(c.x+dx*2.15-dz*.25,camFloor+.75,c.z+dz*2.15+dx*.25));
+}
 const radarXY=c=>[(GarageArena.bounds.x-c.x)/(2*GarageArena.bounds.x)*232,(GarageArena.bounds.z-c.z)/(2*GarageArena.bounds.z)*178];
-function makeRadarFloor(){let s=document.createElement('canvas');s.width=232;s.height=178;let c=s.getContext('2d');const b=GarageArena.bounds;c.fillStyle='#34423d';c.fillRect(0,0,232,178);for(let z=-b.z;z<b.z;z+=.6)for(let x=-b.x;x<b.x;x+=.6){let v=GarageArena.surface(x,z);if(v==='concrete')continue;c.fillStyle={wood:'#917453',gravel:'#747c68',rubber:'#212f2e'}[v]||'#576950';c.fillRect(...radarXY({x,z}),3,3)}
- c.strokeStyle='#65736b';for(let i=1;i<6;i++){c.beginPath();c.moveTo(i*232/6,0);c.lineTo(i*232/6,178);c.stroke()}for(let i=1;i<5;i++){c.beginPath();c.moveTo(0,i*178/5);c.lineTo(232,i*178/5);c.stroke()}
- for(const o of GarageArena.obstacles){c.fillStyle='#18221f';c.beginPath();c.arc(...radarXY(o),o.r*2.7,0,Math.PI*2);c.fill()}for(const p of GarageArena.pads){const [x,z]=radarXY(p);c.save();c.translate(x,z);c.rotate(-p.yaw);c.fillStyle='#55dbc6';c.fillRect(-3,-6,6,12);c.restore()}return s}
-function drawRadar(){mctx.drawImage(radarFloor,0,0);for(let h of sim.hazards){const [x,z]=radarXY(h);mctx.fillStyle=h.type==='mine'?'#ff8b45':'#b396da';mctx.fillRect(x-2,z-2,4,4)}
- for(let c of [...sim.cars].reverse()){let [x,y]=radarXY(c);mctx.save();mctx.translate(x,y);if(c.id===sim.owner){mctx.strokeStyle='#ffe449';mctx.lineWidth=2.8;mctx.beginPath();mctx.arc(0,0,9,0,Math.PI*2);mctx.stroke()}
- mctx.fillStyle=c.id===me()?'#fff':playerColors[c.id];mctx.strokeStyle='#17211e';mctx.lineWidth=1.5;mctx.beginPath();if(c.id===me()){mctx.rotate(-c.yaw);mctx.moveTo(0,-8);mctx.lineTo(6,5);mctx.lineTo(0,3);mctx.lineTo(-6,5);mctx.closePath()}else mctx.arc(0,0,5,0,Math.PI*2);mctx.fill();mctx.stroke();mctx.restore()}
- if(sim.owner<0){const [x,y]=radarXY(sim.flag);mctx.fillStyle='#ffdb35';mctx.beginPath();mctx.moveTo(x,y-7);mctx.lineTo(x+7,y);mctx.lineTo(x,y+7);mctx.lineTo(x-7,y);mctx.closePath();mctx.fill()}}
+function makeRadarFloor(){
+ const s=document.createElement('canvas');s.width=232;s.height=178;
+ const c=s.getContext('2d'),arena=GarageArena,b=arena.bounds,kx=s.width/(2*b.x),kz=s.height/(2*b.z);
+ c.fillStyle='#34423d';c.fillRect(0,0,s.width,s.height);
+ const earth=['#637165','#78836c','#8b8d72','#a09b7d'];
+ for(let v=0;v<s.height;v+=2)for(let u=0;u<s.width;u+=2){
+   const x=b.x-(u+1)/kx,z=b.z-(v+1)/kz,surface=arena.surface(x,z);
+   if(surface==='concrete')continue;
+   c.fillStyle=surface==='gravel'?earth[Math.min(3,Math.floor(arena.height(x,z)))]:surface==='wood'?'#9b7955':'#202f2b';
+   c.fillRect(u,v,2,2);
+ }
+ c.strokeStyle='#596860';c.lineWidth=.6;
+ for(let i=1;i<6;i++){c.beginPath();c.moveTo(i*s.width/6,0);c.lineTo(i*s.width/6,s.height);c.stroke()}
+ for(let i=1;i<5;i++){c.beginPath();c.moveTo(0,i*s.height/5);c.lineTo(s.width,i*s.height/5);c.stroke()}
+ for(const j of arena.crossings){
+   c.save();c.translate(...radarXY(j));c.scale(kx,kz);c.rotate(-j.a);
+   c.strokeStyle='#d5bc87';c.lineWidth=.7;
+   for(const side of [-1,1]){
+     c.beginPath();c.moveTo(side*j.w/2,-j.l/2);c.lineTo(side*j.w/2,j.l/2);c.stroke();
+   }
+   c.strokeStyle='#d7e3cc';c.setLineDash([1.5,1.3]);c.beginPath();
+   c.moveTo(-j.w/2-3,0);c.lineTo(j.w/2+3,0);c.stroke();c.restore();
+ }
+ // The two solid jambs frame the traversable tunnel shown by the dashed line.
+ c.fillStyle='#212c29';
+ for(const wall of arena.walls){
+   const [x,y]=radarXY(wall),width=wall.w*kx,depth=Math.max(2.8,wall.l*kz);
+   c.fillRect(x-width/2,y-depth/2,width,depth);
+ }
+ for(const o of arena.obstacles){
+   c.fillStyle='#18221f';c.beginPath();c.arc(...radarXY(o),o.r*kx,0,Math.PI*2);c.fill();
+ }
+ return s;
+}
+function drawRadar(){
+ mctx.drawImage(radarFloor,0,0);
+ // World positions follow the map scale. Symbols keep their size in CSS pixels.
+ const unit=map.width/(map.clientWidth||map.width);
+ function symbolAt(object){
+   const [x,y]=radarXY(object);
+   mctx.setTransform(unit,0,0,unit,x,y);
+   mctx.strokeStyle='#12201c';
+   mctx.lineWidth=1.15;
+   mctx.lineJoin='round';
+   mctx.beginPath();
+ }
+ mctx.save();
+ for(const item of sim.pickups||[]){
+   if(item.cooldown>0)continue;
+   symbolAt(item);
+   if(item.type==='boost'){
+     mctx.fillStyle='#57e9db';
+     mctx.moveTo(-2.2,-4.6);mctx.lineTo(3.5,-4.6);mctx.lineTo(1,.1);mctx.lineTo(3.4,.1);
+     mctx.lineTo(-2.8,5);mctx.lineTo(-1.3,1);mctx.lineTo(-3.4,1);
+   }else{
+     mctx.fillStyle='#c197ff';
+     mctx.moveTo(-3.7,1);mctx.lineTo(.9,-3.6);mctx.lineTo(3.8,-.7);
+     mctx.lineTo(-.8,3.8);mctx.lineTo(-3.7,3.8);
+   }
+   mctx.closePath();mctx.fill();mctx.stroke();
+ }
+ for(const h of sim.hazards){
+   symbolAt(h);
+   if(h.type==='mine'){
+     mctx.fillStyle='#ffae59';
+     mctx.moveTo(0,-3.8);mctx.lineTo(3.9,3);mctx.lineTo(-3.9,3);mctx.closePath();
+   }else{
+     mctx.fillStyle='#d5bcf6';
+     mctx.ellipse(0,0,4.1,2.1,-.38,0,Math.PI*2);
+   }
+   mctx.fill();mctx.stroke();
+ }
+ for(let i=sim.cars.length-1;i>=0;i--){
+   const car=sim.cars[i];
+   symbolAt(car);
+   if(car.id===sim.owner){
+     mctx.arc(0,0,5.9,0,Math.PI*2);mctx.lineWidth=2.8;mctx.stroke();
+     mctx.lineWidth=1.5;mctx.strokeStyle='#ffe449';mctx.stroke();
+     mctx.strokeStyle='#12201c';mctx.lineWidth=1.15;mctx.beginPath();
+   }
+   mctx.fillStyle=car.id===me()?'#fff':playerColors[car.id];
+   if(car.id===me()){
+     mctx.rotate(-car.yaw);
+     mctx.moveTo(0,-4.8);mctx.lineTo(3.5,3.3);mctx.lineTo(0,1.9);mctx.lineTo(-3.5,3.3);mctx.closePath();
+   }else mctx.arc(0,0,2.9,0,Math.PI*2);
+   mctx.fill();mctx.stroke();
+ }
+ if(sim.owner<0){
+   symbolAt(sim.flag);mctx.fillStyle='#ffdb35';
+   mctx.moveTo(0,-4.6);mctx.lineTo(4.6,0);mctx.lineTo(0,4.6);mctx.lineTo(-4.6,0);mctx.closePath();
+   mctx.fill();mctx.stroke();
+ }
+ mctx.restore();
+}
 let boardKey='';
-function updateUI(){const owner=sim.owner,p=sim.cars[me()],ground=Math.hypot(sim.flag.x,sim.flag.z)<.2?'ФЛАГ В ЦЕНТРЕ':'ФЛАГ НА ЗЕМЛЕ';
- $('#owner').textContent=owner<0?ground:owner===me()?'У ТЕБЯ ФЛАГ':'ФЛАГ: '+pilot(owner).toUpperCase();const sc=owner<0?sim.scores[me()]:sim.scores[owner];$('#hold').textContent=fmt(sc);$('#hold-bar').style.transform='scaleX('+sc/60+')';$('#protected').hidden=!(owner>=0&&sim.protection>.02);$('#protect-time').textContent='Защита '+sim.protection.toFixed(1).replace('.',',')+' с';$('#speed').textContent=Math.round(3.6*Math.hypot(p.vx,p.vz));$('#boost-label').textContent=p.boosting?'РАЗГОН!':'РАЗГОН НА СТРЕЛКАХ';
- for(const [id,k,n] of [['mine','mineCd','Мина'],['oil','oilCd','Масло']]){const e=$('#'+id+'-state');e.textContent=n+' '+(p[k]>0?Math.ceil(p[k])+'с':'✓');e.classList.toggle('cool',p[k]>0)}
- const board=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t).map(({t,i})=>'<div class="'+(owner===i?'leading':'')+'"><i style="background:'+playerColors[i]+'"></i>'+pilot(i)+'<b>'+fmt(t)+'</b></div>').join('');if(board!==boardKey){$('#positions').innerHTML=board;boardKey=board}drawRadar();updateTarget()}
-function updateTarget(){const el=$('#target');if(sim.owner===me()||mode!=='play'){el.hidden=true;return}const tp=sim.owner<0?{...sim.flag,y:GarageArena.height(sim.flag.x,sim.flag.z)}:sim.cars[sim.owner],pl=sim.cars[me()],p=point('proj').set(tp.x,tp.y+(sim.owner<0?2.45:3.1),tp.z);p.project(cam);const nx=p.x,ny=p.y,behind=p.z>1||p.z< -1,off=behind||Math.abs(nx)>.87||ny<-.74||ny>.72;
-const range=Math.hypot(tp.x-pl.x,tp.z-pl.z);if(!off&&range<11){el.hidden=true;return}el.hidden=false;let X,Y,a;if(off){const rel=ang(Math.atan2(tp.x-pl.x,tp.z-pl.z)-camYaw),sx=-Math.sin(rel),sy=-Math.cos(rel);a=Math.atan2(sy,sx);X=cap(50+sx*43,12,88);Y=cap(50+sy*33,22,78)}else{X=cap(50+50*nx,12,88);Y=cap(50-50*ny,20,77);a=Math.PI/2}el.style.left=X+'%';el.style.top=Y+'%';el.firstElementChild.style.transform='rotate('+a+'rad)';el.lastElementChild.textContent=sim.owner<0?'ФЛАГ':'ПЕРЕХВАТ'}
+const boostButton=$('[data-input=boostUse]'),fireButton=$('[data-input=fire]');
+function setCharge(button,count,label){
+ if(button.dataset.charge!==String(count)){
+   button.dataset.charge=String(count);
+   button.setAttribute('aria-disabled',String(count===0));
+   button.querySelectorAll('.charges i').forEach((slot,i)=>slot.classList.toggle('filled',i<count));
+ }
+ if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+}
+function updateUI(){
+ const car=sim.cars[me()],charges=car.boostCharges||0,armed=!!car.cannonReady,locked=armed&&car.aimTarget>=0;
+ setCharge(boostButton,charges,'Ускорение, зарядов '+charges+' из 3');
+ setCharge(fireButton,Number(armed),armed?(locked?'Пушка, цель захвачена':'Пушка заряжена'):'Пушка, нет заряда');
+ fireButton.classList.toggle('locked',locked);
+ for(const [key,field,name] of [['mine','mineCd','Мина'],['oil','oilCd','Масло']]){
+   const cd=Math.ceil(car[field]),button=$('[data-input='+key+']'),remaining=cd>0?cd+' с':'';
+   if(button.dataset.cooldown!==remaining){
+     button.dataset.cooldown=remaining;
+     button.setAttribute('aria-label',cd>0?name+', перезарядка '+remaining:name);
+   }
+ }
+ const board=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t).map(({t,i})=>{
+   const holder=sim.owner===i;
+   return '<div class="'+(holder?'leading':'')+'"><i style="background:'+playerColors[i]+'"></i><span>'+pilot(i)+'</span><b>'+fmt(t)+'</b>'+
+     (holder?'<svg role="img" aria-label="С флагом"><use href="#i-flag"/></svg>':'')+'</div>';
+ }).join('');
+ if(board!==boardKey){$('#positions').innerHTML=board;boardKey=board;}
+ drawRadar();updateTarget();
+}
+const targetObstacles=document.querySelectorAll(
+ '.header-end,#positions,#callout,.power-rack,.radar,.touch-left,.touch-right,#touch-recover'
+);
+function targetPosition(el,x,y){
+ const halfWidth=el.offsetWidth/2+5,halfHeight=el.offsetHeight/2+5;
+ x=cap(x,halfWidth,innerWidth-halfWidth);y=cap(y,halfHeight,innerHeight-halfHeight);
+ const blocks=[];
+ for(const node of targetObstacles){
+   if(node.id==='callout'&&!node.classList.contains('show'))continue;
+   const box=node.getBoundingClientRect();
+   if(box.width&&box.height)blocks.push({left:box.left-halfWidth,right:box.right+halfWidth,top:box.top-halfHeight,bottom:box.bottom+halfHeight});
+ }
+ const free=(cx,cy)=>!blocks.some(b=>cx>b.left&&cx<b.right&&cy>b.top&&cy<b.bottom);
+ if(free(x,y))return {x,y};
+ // The nearest free centre lies on an expanded panel edge or where two edges meet.
+ const xs=[x],ys=[y];
+ for(const b of blocks){xs.push(b.left,b.right);ys.push(b.top,b.bottom);}
+ let best={x,y},distance=Infinity;
+ for(const cx of xs)for(const cy of ys){
+   if(cx<halfWidth||cx>innerWidth-halfWidth||cy<halfHeight||cy>innerHeight-halfHeight)continue;
+   const d=(cx-x)**2+(cy-y)**2;
+   if(d<distance&&free(cx,cy)){best={x:cx,y:cy};distance=d;}
+ }
+ return best;
+}
+let flagSightRay;
+const flagSightHits=[];
+const clothSamples=[[.12,.14],[.5,.75],[.88,.14]];
+function occludedFlagTop(projected){
+ const {shell,roofCorners}=visuals[me()],mount=sim.owner<0?flag:visuals[sim.owner].flag;
+ const cloth=mount.userData.cloth;
+ shell.updateWorldMatrix(true,false);cloth.updateWorldMatrix(true,false);
+ const {widthSegments:cols,heightSegments:rows}=cloth.geometry.parameters;
+ const pos=cloth.geometry.attributes.position,world=point('sightPoint');
+ flagSightRay??=new THREE.Raycaster();
+ const ray=flagSightRay.ray;ray.origin.copy(cam.position);
+ // Only the player's painted shell can obscure these three samples. Glass,
+ // wheels and the gaps around the suspension are deliberately excluded.
+ for(const [u,v] of clothSamples){
+   const index=Math.round(v*rows)*(cols+1)+Math.round(u*cols);
+   world.fromBufferAttribute(pos,index).applyMatrix4(cloth.matrixWorld);
+   ray.direction.subVectors(world,ray.origin);const distance=ray.direction.length();
+   if(distance<.01)return null;
+   ray.direction.multiplyScalar(1/distance);flagSightRay.far=distance-.005;
+   flagSightHits.length=0;
+   flagSightRay.intersectObject(shell,false,flagSightHits);
+   if(!flagSightHits.length)return null;
+ }
+ const centre=Math.round(rows/2)*(cols+1)+Math.round(cols/2);
+ projected.fromBufferAttribute(pos,centre).applyMatrix4(cloth.matrixWorld).project(cam);
+ let top=-Infinity;
+ for(const corner of roofCorners){
+   world.fromArray(corner).applyMatrix4(shell.matrixWorld).project(cam);
+   top=Math.max(top,world.y);
+ }
+ return (.5-.5*top)*innerHeight;
+}
+let cannonSight;
+function updateCannonSight(){
+ const car=sim.cars[me()],target=mode==='play'&&car.cannonReady&&visuals[car.aimTarget];
+ if(!target){if(cannonSight)cannonSight.visible=false;return;}
+ if(!cannonSight){
+   const canvas=document.createElement('canvas');canvas.width=96;canvas.height=64;
+   const ctx=canvas.getContext('2d');ctx.beginPath();
+   for(const [x,y,dx,dy] of [[4,4,1,1],[92,4,-1,1],[4,60,1,-1],[92,60,-1,-1]]){
+     ctx.moveTo(x+dx*16,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy*12);
+   }
+   ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle='#352341';ctx.stroke();
+   ctx.lineWidth=3.5;ctx.strokeStyle='#e7c7ff';ctx.stroke();
+   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+   cannonSight=new THREE.Sprite(new THREE.SpriteMaterial({map,depthWrite:false,toneMapped:false}));
+   cannonSight.name='Прицел пушки';cannonSight.renderOrder=5;
+   cannonSight.position.y=1.05;
+ }
+ if(cannonSight.parent!==target.group)target.group.add(cannonSight);
+ // A depth-tested billboard follows the target through interpolation and behind scenery.
+ const distance=target.group.position.distanceTo(cam.position);
+ const width=Math.max(3.35,22*distance*2*Math.tan(cam.fov*Math.PI/360)/innerHeight);
+ cannonSight.scale.set(width,width*2/3,1);cannonSight.visible=true;
+}
+function updateTarget(){
+ updateCannonSight();
+ const el=$('#target');
+ if(sim.owner===me()||mode!=='play'){el.hidden=true;return;}
+ const goal=sim.owner<0?sim.flag:sim.cars[sim.owner],player=sim.cars[me()];
+ cam.updateWorldMatrix(true,false);
+ const p=point('proj').set(goal.x,goal.y+(sim.owner<0?2.45:3.1),goal.z).project(cam);
+ const off=p.z>1||p.z< -1||Math.abs(p.x)>.87||p.y<-.74||p.y>.72;
+ const range=Math.hypot(goal.x-player.x,goal.z-player.z);
+ const stacked=GarageArena.height(goal.x,goal.z)-GarageArena.height(goal.x,goal.z,0)>2;
+ const otherLevel=stacked&&Math.abs(goal.y-player.y)>2.25;
+ const near=!off&&range<11&&!otherLevel;
+ const aboveShell=near?occludedFlagTop(p):null;
+ if(!off&&!otherLevel&&aboveShell===null){el.hidden=true;return;}
+ el.hidden=false;
+ let x,y,angle=Math.PI/2;
+ if(off){
+   const rel=ang(Math.atan2(goal.x-player.x,goal.z-player.z)-camYaw),sx=-Math.sin(rel),sy=-Math.cos(rel);
+   x=cap(.5+sx*.43,.12,.88)*innerWidth;y=cap(.5+sy*.33,.22,.78)*innerHeight;
+   angle=Math.atan2(sy,sx);
+ }else{
+   x=cap(.5+.5*p.x,.12,.88)*innerWidth;y=cap(.5-.5*p.y,.20,.77)*innerHeight;
+ }
+ const anchorY=aboveShell===null?y:Math.min(y,aboveShell-el.offsetHeight/2-5);
+ const safe=targetPosition(el,x,anchorY);
+ if(!off&&(safe.x!==x||safe.y!==y))angle=Math.atan2(y-safe.y,x-safe.x);
+ el.style.left=safe.x+'px';el.style.top=safe.y+'px';
+ el.firstElementChild.style.transform='rotate('+angle+'rad)';
+}
 function finish(){if(sim.winner<0)return;A.enabled(false);clearInput();modeTo('done');const won=sim.winner===me(),guest=lobby?.net?.role==='guest';const top=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t);
  const html='<p class="dialog-text">'+(won?'Ты набрал минуту с флагом. Кубок гаража твой!':pilot(sim.winner)+' набрал минуту с флагом.')+'</p><p class="dash-cap">СУММАРНОЕ ВРЕМЯ С ФЛАГОМ</p><ol class="result-list">'+top.map(e=>'<li><span>'+pilot(e.i)+'</span><b>'+fmt(e.t)+'</b></li>').join('')+'</ol>'+(guest?'<p class="net-small">Можно дождаться следующего заезда ведущего.</p>':'');panel('result','ФИНИШ · МАСТЕРСКАЯ',won?'Победа!':'Финиш',html,guest?[['В гараж',home,true]]:[['Ещё заезд',start,true],['В гараж',home,false]])}
 function processEvents(events=sim.events.splice(0)){for(const e of events){const c=sim.cars[e.car];if(!c)continue;const local=e.car===me()||e.from===me(),close=Math.hypot(c.x-sim.cars[me()].x,c.z-sim.cars[me()].z)<11;
- if(e.type==='capture'||e.type==='steal'){if(local||e.type==='capture')A.fx(e.type);announce(e.car===me()?'Флаг у тебя! Время копится.':pilot(e.car)+' забирает флаг',1.45)}
- if(e.type==='drop'){A.fx('drop');announce(e.car===me()?'Флаг выпал! Вернись и подбери его.':'Свободный флаг на земле!',1.7)}
- if(['mine','oil','trapmine','trapoil','pad'].includes(e.type)&&(local||close)){A.fx(e.type,local?1:.4);if(e.car===me()&&e.type==='pad')announce('Полный газ!',.7);if(e.type==='trapmine'||e.type==='trapoil')fxBag.burst(c,10)}
+ if((e.type==='capture'||e.type==='steal')&&(local||e.type==='capture'))A.fx(e.type);
+ if(e.type==='drop')A.fx('drop');
+ if(e.type==='pickup'&&local)A.fx(e.item==='boost'?'pickupBoost':'pickupCannon');
+ if(e.type==='boost'&&(local||close))A.fx('boost',local?1:.4);
+ if(e.type==='fire'&&(local||close))A.fx('fire',local?1:.5);
+ if(e.type==='shotHit'){
+   GarageTrucks.impact(visuals[e.car],'trapmine');
+   if(local||close){A.fx('shotHit',local?1:.55);fxBag.burst(c,16,'mine');}
+ }
+ if(e.type==='trapmine'||e.type==='trapoil'){
+   GarageTrucks.impact(visuals[e.car],e.type);
+   if(local||close){
+     A.fx(e.type,e.car===me()?1:close?.54:.35);
+     const mine=e.type==='trapmine';fxBag.burst(c,mine?22:16,mine?'mine':'oil');
+   }
+   if(e.car===me())announceImpact(e);
+ }
+ if((e.type==='mine'||e.type==='oil')&&(local||close))A.fx(e.type,local?1:.4);
  if(e.type==='win')A.fx('win');if(e.type==='jump'&&e.car===me())A.fx('jump');if(e.type==='land'||e.type==='hit'){if(local||close)A.fx(e.type,(e.strength||.5)*(local?1:.35));fxBag.burst(c,e.type==='land'?8:4)}}}
-function inputs(){const has=(...ks)=>ks.some(k=>keys.has(k)||touch.has(k));return {throttle:Number(has('KeyW','ArrowUp','gas'))-Number(has('KeyS','ArrowDown','back')),steer:Number(has('KeyA','ArrowLeft','left'))-Number(has('KeyD','ArrowRight','right')),mine:has('KeyQ','mine'),oil:has('KeyE','oil'),jump:has('Space','jump'),brake:has('KeyX')}}
+function inputs(){
+ const has=(...ks)=>ks.some(k=>keys.has(k)||touch.has(k));
+ return {
+   throttle:Number(has('KeyW','ArrowUp','gas'))-Number(has('KeyS','ArrowDown','back')),
+   steer:Number(has('KeyA','ArrowLeft','left'))-Number(has('KeyD','ArrowRight','right')),
+   mine:has('KeyQ','mine'),oil:has('KeyE','oil'),jump:has('Space','jump'),brake:has('KeyX'),
+   boostUse:has('ShiftLeft','ShiftRight','boostUse'),fire:has('KeyF','fire')
+ };
+}
+function simInput(){
+ const d=inputs();
+ d.jumpPress=presses.has('jump');
+ d.boostUse=presses.has('boostUse');d.fire=presses.has('fire');
+ d.mine||=presses.has('mine');d.oil||=presses.has('oil');
+ presses.clear();
+ return d;
+}
+function controlChanged(action,pressed){
+ if(mode!=='play'||modal.open)return;
+ if(lobby?.net?.role==='guest')lobby.net.sendInput(inputs());
+ else if(pressed&&action)presses.add(action);
+}
 function recover(){if(mode!=='play')return;if(lobby?.net?.role==='guest'){netRecover=true;lobby.net.sendInput({...inputs(),recover:true});return}if(sim.recover(0)){chase(1,true);announce('Пикап на колёсах',1)}else if(sim.owner===0)announce('С флагом возврат недоступен',1.2)}
 function toggleCamera(){far=!far;store.set('camera',far?'1':'0');announce(far?'Камера: дальняя':'Камера: ближняя',1)}
-function sendWorld(){const n=lobby?.net;if(!sim||n?.role!=='host'||!['countdown','play','paused','done'].includes(mode))return;const q=n=>Math.round(n*1000)/1000;
-const cars=sim.cars.map(c=>{const out={id:c.id,grounded:c.grounded,boosting:c.boosting,surface:c.surface,wheelY:c.wheelY.map(q)};for(const k of [...carFields,...dynamicFields])out[k]=q(c[k]||0);return out});
-n.broadcast({kind:'race2',round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,scores:sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards:sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)})),events:netEvents.splice(0,55)});netClock=0}
-const num=(n,l,h)=>Number.isFinite(n)&&n>=l&&n<=h, index=n=>Number.isInteger(n)&&n>=-1&&n<4;
-function validWorld(p){return p&&p.kind==='race2'&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)&&num(p.cd,0,4)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&p.flag&&num(p.flag.x,-100,100)&&num(p.flag.z,-100,100)&&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))&&Array.isArray(p.cars)&&p.cars.length===4&&p.cars.every((c,i)=>c&&c.id===i&&carFields.every(k=>num(c[k],-1e5,1e5))&&Array.isArray(c.wheelY)&&c.wheelY.length===4&&c.wheelY.every(n=>num(n,-2,4))&&typeof c.grounded==='boolean'&&typeof c.boosting==='boolean'&&['wood','gravel','concrete','rubber'].includes(c.surface))&&Array.isArray(p.hazards)&&p.hazards.length<=128&&p.hazards.every(h=>h&&Number.isInteger(h.id)&&['mine','oil'].includes(h.type)&&index(h.owner)&&num(h.x,-100,100)&&num(h.z,-100,100)&&num(h.life,-.1,100))&&Array.isArray(p.events)&&p.events.length<=55}
-function receiveWorld(p){if(lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
-try{if(fresh){lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting}
+// Relays can replace a pending snapshot with a newer one. Keep recent trap hits
+// in that snapshot so a driver still sees the cause when a flag disappears.
+function outboundEvents(){
+ const next=netEvents.splice(0,55);
+ recentHits=recentHits.filter(e=>sim.time-e.hitAt<1.6);
+ const replay=recentHits.slice(0,55-next.length);
+ for(const e of next){
+   if(!['trapmine','trapoil','shotHit','fire','pickup','boost'].includes(e.type))continue;
+   e.hitSequence=++hitSequence;e.hitAt=sim.time;recentHits.push(e);
+ }
+ return replay.concat(next);
+}
+function remoteEvents(packet,fresh){
+ if(fresh)joinedAt=packet.t;
+ return packet.events.filter(e=>{
+   if(!e||!index(e.car)||e.car<0||typeof e.type!=='string')return false;
+   if(Number.isSafeInteger(e.hitSequence)){
+     if(e.hitSequence<=lastSeenHit)return false;
+     lastSeenHit=e.hitSequence;
+     if(e.hitAt<=joinedAt)return false;
+   }
+   return !fresh;
+ });
+}
+const q=n=>Math.round(n*1000)/1000;
+const num=(n,l,h)=>Number.isFinite(n)&&n>=l&&n<=h;
+const index=n=>Number.isInteger(n)&&n>=-1&&n<4;
+function sendWorld(){
+ const n=lobby?.net;
+ if(!sim||n?.role!=='host'||!['countdown','play','paused','done'].includes(mode))return;
+ const cars=sim.cars.map(c=>{
+   const out={id:c.id,grounded:c.grounded,boosting:c.boosting,surface:c.surface,wheelY:c.wheelY.map(q),
+     boostCharges:c.boostCharges,cannonReady:c.cannonReady,aimTarget:c.aimTarget,turretYaw:q(c.turretYaw)};
+   for(const k of [...carFields,...dynamicFields])out[k]=q(c[k]||0);
+   return out;
+ });
+ const hazards=sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),y:q(h.y),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)}));
+ const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
+ n.broadcast({kind:'race4',round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
+   scores:sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
+   pickupTimers:sim.pickups.map(p=>q(p.cooldown)),events:outboundEvents()});
+ netClock=0;
+}
+function validWorld(p){
+ const point=v=>v&&num(v.x,-GarageArena.bounds.x-4,GarageArena.bounds.x+4)&&num(v.z,-GarageArena.bounds.z-4,GarageArena.bounds.z+4)&&num(v.y,-10,100);
+ return p&&p.kind==='race4'&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
+   &&num(p.cd,0,4)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
+   &&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))
+   &&Array.isArray(p.cars)&&p.cars.length===4&&p.cars.every((c,i)=>c&&c.id===i&&carFields.every(k=>num(c[k],-1e5,1e5))
+     &&Array.isArray(c.wheelY)&&c.wheelY.length===4&&c.wheelY.every(n=>num(n,-2,4))&&typeof c.grounded==='boolean'
+     &&typeof c.boosting==='boolean'&&['wood','gravel','concrete','rubber'].includes(c.surface)&&Number.isInteger(c.boostCharges)
+     &&num(c.boostCharges,0,3)&&typeof c.cannonReady==='boolean'&&index(c.aimTarget)&&Number.isFinite(c.turretYaw))
+   &&Array.isArray(p.hazards)&&p.hazards.length<=128&&p.hazards.every(h=>point(h)&&Number.isInteger(h.id)&&['mine','oil'].includes(h.type)&&index(h.owner)&&num(h.life,-.1,100))
+   &&Array.isArray(p.pickupTimers)&&p.pickupTimers.length===GarageArena.pickups.length&&p.pickupTimers.every(t=>num(t,0,120))
+   &&Array.isArray(p.shots)&&p.shots.length<=32&&p.shots.every(s=>point(s)&&Number.isSafeInteger(s.id)&&index(s.owner)&&s.owner>=0
+     &&index(s.target)&&Number.isFinite(s.yaw)&&Number.isFinite(s.pitch)&&num(s.life,0,30))
+   &&Array.isArray(p.events)&&p.events.length<=55;
+}
+function receiveWorld(p){if(dialogContext==='graphics-lost'||lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
+try{if(fresh){lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{v.cooldown=p.pickupTimers[i]});for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
 if(fresh||p.phase!==mode){if(p.phase==='done'){if(fresh||mode!=='done')finish()}else if(p.phase==='paused'){modeTo('paused');A.enabled(false);clearInput();panel('hostpause','СЕТЕВОЙ ЗАЕЗД','Пауза у ведущего','<p class="dialog-text">Матч продолжится, когда вернётся ведущий.</p>',[['Выйти из комнаты',home,false]])}
 else {if(fresh||['hostpause','result'].includes(dialogContext))closePanel();modeTo(p.phase);A.enabled(p.phase==='play')}}
 cd=p.cd;$('#countdown').hidden=p.phase!=='countdown';if(!$('#countdown').hidden){const v=Math.max(1,Math.ceil(cd));$('#countdown b').textContent=v;if(v!==cdLast)A.fx('count');cdLast=v}
-if(fresh){visualClock=p.t;updateModel(0);chase(1,true);updateUI();renderer.render(scene,cam)}if(p.phase==='play'||p.phase==='done')processEvents(p.events.filter(e=>e&&index(e.car)&&e.car>=0&&typeof e.type==='string'))}
+if(fresh){visualClock=p.t;updateModel(0);chase(1,true);updateUI();renderer.render(scene,cam)}const events=remoteEvents(p,fresh);if(p.phase==='play'||p.phase==='done')processEvents(events)}
 catch(e){console.error(e);home();panel('error','СЕТЕВОЙ ЗАЕЗД','Не удалось открыть заезд','<p class="dialog-text">Проверь поддержку WebGL и попробуй войти снова.</p>',[['В гараж',closePanel,true]])}}
 function frame(ts){requestAnimationFrame(frame);let raw=Math.max(0,(ts-(last||ts))/1000);last=ts;if(!stageBuilt||document.hidden||!(mode==='play'||mode==='countdown'))return;
 const dt=cap(raw,0,.12),n=lobby?.net,guest=n?.role==='guest';visualClock+=dt;
-if(mode==='countdown'&&!guest){cd-=dt;let val=Math.max(1,Math.ceil(cd));if(cd<=0){modeTo('play');$('#countdown').hidden=true;A.enabled(true);A.fx('go');announce('Старт! Флаг в центре.',1.2)}else if(cdLast!==val){cdLast=val;$('#countdown b').textContent=String(val);A.fx('count')}}
-if(mode==='play'){activeInput=modal.open?{}:inputs();if(guest){n.sendInput({...activeInput,recover:netRecover});netRecover=false}
+if(mode==='countdown'&&!guest){cd-=dt;let val=Math.max(1,Math.ceil(cd));if(cd<=0){modeTo('play');$('#countdown').hidden=true;A.enabled(true);A.fx('go')}else if(cdLast!==val){cdLast=val;$('#countdown b').textContent=String(val);A.fx('count')}}
+if(mode==='play'){activeInput=modal.open?{}:(guest?inputs():simInput());if(guest){n.sendInput({...activeInput,recover:netRecover});netRecover=false}
 else{const other=n?.inputs()||{};for(const [id,d] of Object.entries(other)){if(d.recover&&!remoteRecover[id])sim.recover(Number(id));remoteRecover[id]=d.recover}sim.step(dt,activeInput,other);const events=sim.events.splice(0);if(n?.role==='host')netEvents.push(...events);processEvents(events);if(sim.winner>=0)finish()}
 A.frame(sim.cars[me()],activeInput.throttle||0,sim.cars);skids.tick(sim.cars);for(let c of sim.cars){if(c.grounded&&Math.abs(c.speed)>4&&(c.surface==='gravel'||c.boosting)&&Math.random()<dt*12)fxBag.burst(c,1)}}
 if(n?.role==='host'){netClock+=dt;if(netClock>=.05||mode==='done')sendWorld()}
@@ -113,14 +586,31 @@ updateModel(dt);chase(dt);fxBag.tick(dt);clockUI+=dt;if(clockUI>=.07){clockUI=0;
  }
  renderer.shadowMap.autoUpdate=false;drawShadow+=dt;
  if(drawShadow>=(guest&&reduceGuestShadows?1/15:1/32)||mode==='countdown'){renderer.shadowMap.needsUpdate=true;drawShadow=0}renderer.render(scene,cam)}
-function keyboard(e,down){if(e.type==='keydown'&&e.repeat&&['Escape','KeyP','KeyC','KeyR','KeyM'].includes(e.code))return;if(modal.open){if(down&&e.code==='KeyP'&&dialogContext==='pause'){e.preventDefault();resume()}return}if(e.code==='KeyM'&&down){A.init();mute(!muted);return}if(mode!=='play'&&mode!=='countdown')return;const handled=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyX','Escape','KeyP','KeyC','KeyR'];if(!handled.includes(e.code))return;e.preventDefault();if(down){keys.add(e.code);if(e.code==='Escape'||e.code==='KeyP')pauseGame();if(e.code==='KeyR')recover();if(e.code==='KeyC')toggleCamera()}else keys.delete(e.code);if(lobby?.net?.role==='guest'&&mode==='play'&&!modal.open)lobby.net.sendInput(inputs())}
+function keyboard(e,down){if((e.code==='Space'||e.code==='Enter')&&e.target.closest?.('.power-button'))return;if(e.type==='keydown'&&e.repeat&&['Escape','KeyP','KeyC','KeyR','KeyM'].includes(e.code))return;if(modal.open){if(down&&e.code==='KeyP'&&dialogContext==='pause'){e.preventDefault();resume()}return}if(e.code==='KeyM'&&down){A.init();mute(!muted);return}if(mode!=='play'&&mode!=='countdown')return;const handled=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyX','KeyF','ShiftLeft','ShiftRight','Escape','KeyP','KeyC','KeyR'];if(!handled.includes(e.code))return;e.preventDefault();const pressed=down&&!keys.has(e.code);if(down){keys.add(e.code);if(e.code==='Escape'||e.code==='KeyP')pauseGame();if(e.code==='KeyR')recover();if(e.code==='KeyC')toggleCamera()}else keys.delete(e.code);controlChanged(actions[e.code],pressed)}
 window.addEventListener('keydown',e=>keyboard(e,true));window.addEventListener('keyup',e=>keyboard(e,false));window.addEventListener('resize',resize);window.addEventListener('blur',()=>{clearInput();if(!lobby?.net)pauseGame();else lobby.net.sendInput({})});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(lobby?.net?.role!=='guest')pauseGame();else lobby.net.sendInput({})}});
-modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='help'){if(mode==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
+modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='help'){if(mode==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
 $('#sound').onclick=()=>{A.init();mute(!muted);$('#sound').blur()};if(!document.documentElement.requestFullscreen)$('#full').hidden=true;$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}$('#full').blur()};
 $('#pause').onclick=pauseGame;$('#start').onclick=()=>{lobby.close();start()};$('#help').onclick=help;$('#touch-recover').onclick=recover;
-for(let b of document.querySelectorAll('[data-input]')){const k=b.dataset.input;b.addEventListener('pointerdown',e=>{if(mode!=='play'&&mode!=='countdown')return;e.preventDefault();b.setPointerCapture(e.pointerId);touch.add(k);b.classList.add('pressed')});for(let t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>{touch.delete(k);b.classList.remove('pressed')});b.oncontextmenu=e=>e.preventDefault()}
+for(const button of document.querySelectorAll('[data-input]')){
+ const action=button.dataset.input;
+ button.addEventListener('pointerdown',e=>{
+   if(mode!=='play'&&mode!=='countdown')return;
+   e.preventDefault();button.setPointerCapture(e.pointerId);
+   touch.add(action);button.classList.add('pressed');controlChanged(action,true);
+ });
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,()=>{
+   if(touch.delete(action))controlChanged(action,false);
+   button.classList.remove('pressed');
+ });
+ if(button.classList.contains('power-button'))button.addEventListener('click',e=>{
+   if(e.detail!==0||mode!=='play'||touch.has(action))return;
+   touch.add(action);controlChanged(action,true);
+   touch.delete(action);controlChanged(action,false);
+ });
+ button.oncontextmenu=e=>e.preventDefault();
+}
 function warmRoom(){if(stageBuilt||mode!=='menu')return;try{buildStage();makeCars();updateModel(0);chase(1,true);renderer.shadowMap.needsUpdate=true;renderer.render(scene,cam)}catch(e){home();panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Открой игру в браузере с включённым WebGL.</p>',[['В гараж',closePanel,true]])}}
-lobby=GarageLobby.create({panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['В сетевую мастерскую',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
+lobby=GarageLobby.create({panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){if(dialogContext==='graphics-lost')return;home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['В сетевую мастерскую',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
 document.addEventListener('pointerdown',()=>{if(dialogContext==='network')A.init()});document.addEventListener('keydown',e=>{if(dialogContext==='network'&&e.key==='Enter')A.init()});
 $('#online').onclick=()=>{A.init();lobby.open()};buildSwatches();modeTo('menu');requestAnimationFrame(frame);const invitation=new URLSearchParams(location.hash.slice(1)).get('room');if(invitation){lobby.open(invitation.slice(0,80))}
 })();

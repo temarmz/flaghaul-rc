@@ -40,13 +40,13 @@
       const make=(geo,mat,shadow)=>{const o=new T.InstancedMesh(geo,mat,24);o.count=0;o.castShadow=shadow;o.receiveShadow=shadow;o.frustumCulled=false;o.instanceMatrix.setUsage(T.DynamicDrawUsage);root.add(o);return o;};
       return {base:make(baseG,fill,true),cap:make(capG,fill,true),coil:make(coilG,springMat,true),halo:make(haloG,indicatorMat,false),n:0};
     }
-    function orient(x,z){
-      const f=arena.height(x,z),dx=(arena.height(x+.11,z)-arena.height(x-.11,z))/.22,dz=(arena.height(x,z+.11)-arena.height(x,z-.11))/.22;
+    function orient(x,z,y){
+      const dx=(arena.height(x+.11,z,y)-arena.height(x-.11,z,y))/.22;
+      const dz=(arena.height(x,z+.11,y)-arena.height(x,z-.11,y))/.22;
       // Do not lay a spring on its side at the squared-off tabletop edge.
       groundNormal.set(-Math.max(-1,Math.min(1,dx)),1,-Math.max(-1,Math.min(1,dz))).normalize();
       normalQ.setFromUnitVectors(up,groundNormal);
       yawQ.setFromAxisAngle(up,Math.sin(x*.72+z*.91)*.85);Q.multiplyQuaternions(normalQ,yawQ);
-      return f;
     }
     const oilVertex=`
       varying vec2 vUv;varying vec3 vWorld;
@@ -65,17 +65,21 @@
         d=min(d,spot(p,vec2(.49,.73),.061));d=min(d,spot(p,vec2(-.58,-.69),.045));
         if(d>.018)discard;
         float coverage=(1.0-smoothstep(-.018,.018,d))*uFade;
-        float sw=2.15*p.x+1.6*p.y+.71*sin(4.0*p.y+3.1*p.x+seed)+.44*sin(7.*p.x-3.*p.y+seed);
         vec3 viewDir=normalize(cameraPosition-vWorld);
-        float k=sw*3.2+.65*sin(4.0*p.y-2.0*p.x)+dot(viewDir,vec3(.36,.25,-.4))+.11*sin(uTime*1.1+seed);
-        vec3 film=.52+.43*cos(k+vec3(.15,2.4,4.4));
-        float r=.16+.64*pow(.5+.5*cos(sw*3.8+seed),2.3);
-        float edge=1.0-smoothstep(.018,.15,abs(d));
-        vec3 col=mix(vec3(.026,.053,.066),film*.59+.08,clamp(r+edge*.34,0.,1.));
-        float windowReflection=pow(max(0.0,cos((p.y*.84-p.x*.21+.10*sin(p.x*3.5))*16.0+seed)),18.0);
-        col+=vec3(.62,.85,.82)*windowReflection*.12;
-        col=mix(col,vec3(.18,.24,.25),.22*(1.-uReady));
-        gl_FragColor=vec4(col,coverage*(.89+.10*edge));
+        float grazing=1.0-clamp(viewDir.y,0.0,1.0);
+        float flow=1.7*p.x+1.4*p.y+.52*sin(3.0*p.y+2.6*p.x+seed)+.19*sin(6.0*p.x-2.0*p.y);
+        float reflection=dot(viewDir.xz,vec2(.48,-.36));
+        // A narrow patch of thin film catches the workshop light as the camera passes.
+        float ribbon=1.0-smoothstep(.04,.37,abs(flow+reflection*.36));
+        float phase=flow*7.0+p.y*2.7+reflection*3.6+.06*sin(uTime+seed);
+        vec3 film=.55+.45*cos(phase+vec3(.2,2.35,4.5));
+        float sheen=ribbon*smoothstep(.035,.23,-d)*(.26+.74*grazing);
+        float edge=1.0-smoothstep(.014,.075,abs(d));
+        float glint=1.0-smoothstep(.018,.085,abs(flow-.48+reflection*.30));
+        vec3 col=vec3(.014,.019,.022)+sheen*(vec3(.021)+film*vec3(.13,.11,.14));
+        col+=vec3(.064,.077,.081)*grazing*(edge+glint*.76);
+        col=mix(col,vec3(.047,.054,.056),.18*(1.0-uReady));
+        gl_FragColor=vec4(col,coverage*(.81+.12*edge));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -88,23 +92,23 @@
       const mat=new T.ShaderMaterial({vertexShader:oilVertex,fragmentShader:oilFragment,uniforms:{uTime:{value:0},uReady:{value:0},uFade:{value:1}},
         transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2});
       const o=new T.Mesh(g,mat);o.renderOrder=4;o.frustumCulled=false;o.visible=false;root.add(o);
-      return {o,x:NaN,z:NaN,id:null};
+      return {o,x:NaN,y:NaN,z:NaN,id:null};
     }
     function layOil(p,h){
       const g=p.o.geometry,a=g.attributes.position.array,ix=g.index.array;
       const angle=Math.sin(h.x*3.4+h.z*.9)*1.8,s=Math.sin(angle),c=Math.cos(angle),r=2.02;
       for(let j=0;j<N;j++)for(let i=0;i<N;i++){
         const X=(i/seg*2-1)*r,Z=(j/seg*2-1)*r,k=(j*N+i)*3,x=c*X+s*Z,z=c*Z-s*X;
-        a[k]=x;a[k+1]=arena.height(h.x+x,h.z+z)+.035;a[k+2]=z;
+        a[k]=x;a[k+1]=arena.height(h.x+x,h.z+z,h.y)+.035;a[k+2]=z;
       }
       let at=0;
       function tri(a1,a2,a3){const u=a[a1*3+1],v=a[a2*3+1],w=a[a3*3+1];
         // Don't stretch an oil film into a vertical sheet at a drop-off.
-        if(Math.max(u,v,w)-Math.min(u,v,w)>.56)return;
+        if(Math.max(u,v,w)-Math.min(u,v,w)>.56||Math.abs((u+v+w)/3-h.y)>1.45)return;
         ix[at++]=a1;ix[at++]=a2;ix[at++]=a3;}
       for(let j=0;j<seg;j++)for(let i=0;i<seg;i++){const n=j*N+i;tri(n,n+N,n+1);tri(n+N,n+N+1,n+1);}
       g.setDrawRange(0,at);g.index.needsUpdate=true;g.attributes.position.needsUpdate=true;
-      p.o.position.set(h.x,0,h.z);p.x=h.x;p.z=h.z;p.id=h.id;
+      p.o.position.set(h.x,0,h.z);p.x=h.x;p.y=h.y;p.z=h.z;p.id=h.id;
     }
     function update(hazards,time){
       const t=Number.isFinite(time)?time:0;let count=0,noil=0;for(const b of baseGroups)b.n=0;
@@ -112,11 +116,12 @@
         if(!h||!Number.isFinite(h.x)||!Number.isFinite(h.z)||(Number.isFinite(h.life)&&h.life<=0))continue;
         if(h.type==='oil'){
           const i=noil++;if(!oilPlanes[i])oilPlanes[i]=oilPlane();const p=oilPlanes[i];
-          if(h.id!==p.id||p.x!==h.x||p.z!==h.z)layOil(p,h);
+          if(h.id!==p.id||p.x!==h.x||p.y!==h.y||p.z!==h.z)layOil(p,h);
           p.o.visible=true;const u=p.o.material.uniforms;u.uTime.value=t;u.uReady.value=h.armed?1:0;u.uFade.value=Number.isFinite(h.life)?Math.min(1,h.life*3):1;
         }else if(h.type==='mine'){
           const gi=(count/24)|0,ni=count++%24;if(!baseGroups[gi])baseGroups[gi]=module();
-          const b=baseGroups[gi];b.n++;const y=orient(h.x,h.z),blink=.5+.5*Math.sin(t*5+h.x*1.1+h.z);
+          const b=baseGroups[gi];b.n++;const y=h.y,blink=.5+.5*Math.sin(t*5+h.x*1.1+h.z);
+          orient(h.x,h.z,y);
           const spring=h.armed?.41+.07*blink:.15,baseY=.037;
           function matrix(offset,xx,yy,zz){M.compose(V.set(h.x,y,h.z).addScaledVector(groundNormal,baseY+offset),Q,S.set(xx,yy,zz));return M;}
           b.base.setMatrixAt(ni,matrix(0,1,1,1));b.coil.setMatrixAt(ni,matrix(.23,1,spring,1));

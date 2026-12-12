@@ -24,8 +24,8 @@
     }
     function remember(time, input) {
       const prev=controls.at(-1);
-      if(!prev || prev.steer!==input.steer || prev.throttle!==input.throttle || prev.brake!==input.brake)
-        controls.push({time,steer:input.steer||0,throttle:input.throttle||0,brake:!!input.brake});
+      if(!prev || prev.steer!==input.steer || prev.throttle!==input.throttle || prev.brake!==input.brake || prev.jump!==!!input.jump)
+        controls.push({time,steer:input.steer||0,throttle:input.throttle||0,brake:!!input.brake,jump:!!input.jump});
       while(controls.length>1 && controls[1].time<time-500) controls.shift();
     }
     function replay(car,from,to,sim) {
@@ -44,6 +44,7 @@
       const car={...b};
       for(const field of blendFields) car[field]=linear(a[field],b[field],f);
       car.yaw=a.yaw+angle(b.yaw-a.yaw)*f;
+      car.turretYaw=a.turretYaw+angle(b.turretYaw-a.turretYaw)*f;
       car.wheelSpin=a.wheelSpin+angle(b.wheelSpin-a.wheelSpin)*f;
       car.wheelY=a.wheelY.map((y,i)=>linear(y,b.wheelY[i],f));
       const extra=clamp(cursor-hi.world.t,0,.15);

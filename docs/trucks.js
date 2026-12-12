@@ -20,7 +20,7 @@
   function library(T) {
     if (cache.has(T)) return cache.get(T);
     const M = (roughness,metalness,extra) => new T.MeshStandardMaterial(Object.assign({roughness,metalness,vertexColors:true}, extra));
-    const a = { cube:new T.BoxGeometry(1,1,1), cyl:{}, ball:new T.SphereGeometry(1,12,8), paint:M(.37,.30,{map:grain(T,false)}), hardware:M(.36,.53), rubber:M(.79,.045,{map:grain(T,true)}), glass:M(.17,.17,{side:T.DoubleSide,transparent:true,opacity:.37,depthWrite:false,envMapIntensity:1.55}), lamps:M(.24,.08), wheels:[], white:new T.Color(0xffffff) };
+    const a = { cube:new T.BoxGeometry(1,1,1), cyl:{}, ball:new T.SphereGeometry(1,12,8), paint:M(.34,.12,{map:grain(T,false)}), hardware:M(.36,.53), rubber:M(.85,.01,{map:grain(T,true)}), glass:M(.17,.17,{side:T.DoubleSide,transparent:true,opacity:.37,depthWrite:false,envMapIntensity:1.55}), lamps:M(.24,.08), wheels:[], white:new T.Color(0xffffff) };
     a.glass.forceSinglePass=true; cache.set(T,a); return a;
   }
   function B(T) { this.T=T; this.p=[];this.n=[];this.c=[]; }
@@ -114,8 +114,14 @@
     coil.rod([0,.01,0],[0,.99,0],.024,0xc0beb2,8);
     coil.rod([0,.41,0],[0,.95,0],.041,0x3c4141,8);
     for(let i=0;i<5;i++){const y=[.065,.16,.78,.85,.94][i];coil.rod([0,y,0],[0,y+.04,0],.062,i===0||i===4?0x686b66:0x252b2a,10);}
-    const pt=t=>[.050*Math.cos(TAU*5*t),.17+.63*t,.050*Math.sin(TAU*5*t)];
-    for(let i=0;i<40;i++)coil.rod(pt(i/40),pt((i+1)/40),.016,0xe5dfcf,6);
+    // One continuous wire keeps the specular highlight unbroken around each turn.
+    const turns=Array.from({length:41},(_,i)=>{
+      const t=i/40,angle=TAU*5*t;
+      return new T.Vector3(.05*Math.cos(angle),.17+.63*t,.05*Math.sin(angle));
+    });
+    const wire=new T.TubeGeometry(new T.CatmullRomCurve3(turns),40,.016,6,false);
+    coil.geo(wire,new T.Matrix4(),0xdde1dc);
+    wire.dispose();
     link.rod([0,0,0],[0,1,0],.023,0x545851,6);
     link.rod([0,.05,0],[0,.16,0],.032,0x898c7e,6);
     link.rod([0,.85,0],[0,.95,0],.032,0x898c7e,6);
@@ -128,36 +134,54 @@
   }
   function makeFlagTexture(T) {
     const l=library(T);if(l.flagMap)return l.flagMap;
-    const w=256,h=144,pixels=new Uint8Array(w*h*4);
+    const w=256,h=128,pixels=new Uint8Array(w*h*4);
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-      const u=x/(w-1),v=y/(h-1),stripe=Math.abs(u-(.30+.55*v))<.111;
-      const seam=(x<5||x>w-5||y<3||y>h-4)?-13:0;
+      const u=x/(w-1),v=y/(h-1),stripe=Math.abs(u-(.26+.54*v))<.125;
+      const seam=(x<5||x>w-5||y<3||y>h-4)?-25:0;
       const stitch=((x===7||x===w-8)&&((y>>2)%2)|| (y===5||y===h-6)&&((x>>2)%2))?15:0;
       const weave=(x%2===0?2:-2)+(y%3===0?2:-1)+seam+stitch;
-      const c=stripe?[28,30,26]:[255,193,23],k=4*(y*w+x);for(let n=0;n<3;n++)pixels[k+n]=Math.max(0,Math.min(255,c[n]+weave));pixels[k+3]=255;
+      const c=stripe?[22,23,21]:[255,195,23],k=4*(y*w+x);for(let n=0;n<3;n++)pixels[k+n]=Math.max(0,Math.min(255,c[n]+weave));pixels[k+3]=255;
     }
-    const tx=new T.DataTexture(pixels,w,h,T.RGBAFormat);tx.needsUpdate=true;tx.magFilter=T.LinearFilter;tx.minFilter=T.LinearFilter;
+    const tx=new T.DataTexture(pixels,w,h,T.RGBAFormat);tx.generateMipmaps=true;tx.minFilter=T.LinearMipmapLinearFilter;tx.magFilter=T.LinearFilter;tx.needsUpdate=true;
     if('colorSpace' in tx&&T.SRGBColorSpace)tx.colorSpace=T.SRGBColorSpace;else if(T.sRGBEncoding)tx.encoding=T.sRGBEncoding;
     return l.flagMap=tx;
   }
+  function createTurret(T) {
+    const lib=library(T);
+    if(!lib.turret){
+      const mount=new B(T);
+      mount.place(lib.ball,0,.025,0,.255,.105,.24,0x354752);
+      mount.box(0,.15,-.025,.43,.22,.46,0x4e4774);
+      mount.rod([0,.16,.08],[0,.16,.81],.143,0x585479,8,.106);
+      for(const z of [.35,.58,.77])
+        mount.rod([0,.16,z],[0,.16,z+.035],.132,0xbc8df4,8);
+      mount.rod([0,.16,.809],[0,.16,.823],.077,0xf5cfff,8);
+      lib.turret=mount.geometry();
+    }
+    const turret=new T.Mesh(lib.turret,lib.hardware);
+    turret.name='Pulse turret';turret.castShadow=true;turret.receiveShadow=true;turret.visible=false;
+    return turret;
+  }
   function createFlag(T) {
-    const lib=library(T),group=new T.Group(),s=new B(T),h=1.38;
+    const lib=library(T),group=new T.Group(),s=new B(T),h=1.43,clothHeight=.51;
     s.box(0,.026,0,.22,.05,.22,0x545651);
     for(const x of [-.077,.077])for(const z of [-.077,.077])s.rod([x,.05,z],[x,.064,z],.017,0xabaea1,6);
     s.rod([0,.038,0],[0,.16,0],.047,0x333735,10);s.rod([0,.13,0],[0,h,0],.016,0x5c5b50,10,.011);
     s.place(lib.ball,0,h+.016,0,.027,.027,.027,0x272a26);
-    for(const y of [h-.046,h-.475])s.rod([0,y,0],[0,y+.022,0],.021,0xbbb399,8);
+    for(const y of [h-.046,h-clothHeight-.026])s.rod([0,y,0],[0,y+.022,0],.021,0xbbb399,8);
     addBatch(group,s,lib.hardware);
     const nx=16,ny=7,g=new T.PlaneGeometry(1,1,nx,ny),pos=g.attributes.position;
     if(T.DynamicDrawUsage)pos.setUsage(T.DynamicDrawUsage);
-    const mat=lib.flagMat||(lib.flagMat=new T.MeshStandardMaterial({map:makeFlagTexture(T),color:0xffffff,roughness:.89,metalness:0,side:T.DoubleSide,emissive:0x211600,emissiveIntensity:.3}));
+    const flagMap=makeFlagTexture(T);
+    const mat=lib.flagMat||(lib.flagMat=new T.MeshStandardMaterial({map:flagMap,roughness:.89,metalness:0,side:T.DoubleSide,emissiveMap:flagMap,emissive:0xffe6a3,emissiveIntensity:.075}));
     const cloth=new T.Mesh(g,mat);cloth.frustumCulled=false;cloth.castShadow=true;group.add(cloth);
+    group.userData.cloth=cloth;
     group.userData.animate=function(time,spd=0) {
       const phase=time*(3.6+Math.min(1,Math.abs(spd)*.06)*2.1);
       const wind=Math.min(.30,Math.abs(spd)*.016);
       for(let j=0;j<=ny;j++){const v=j/ny;for(let i=0;i<=nx;i++){
         const u=i/nx,amp=u*(.046+.036*u),q=u*6.6-phase,wr=amp*(Math.sin(q+.65*v)+.38*Math.sin(q*2.15+.9*v));
-        pos.setXYZ(j*(nx+1)+i,.012+.82*u-wind*u*.65+.021*u*Math.sin(q*1.6),h-.042-.457*v-.058*u*u+u*.026*Math.sin(q*1.44+v),-(.21+wind)*u+wr+.044*u*Math.sin(v*PI));
+        pos.setXYZ(j*(nx+1)+i,.012+.94*u-wind*u*.32+.021*u*Math.sin(q*1.6),h-.042-clothHeight*v-.058*u*u+u*.026*Math.sin(q*1.44+v),-(.21+wind)*u+wr+.044*u*Math.sin(v*PI));
       }}
       pos.needsUpdate=true;g.computeVertexNormals();
     };
@@ -207,10 +231,49 @@
     for(let i=0;i<pts.count;i++)uv.setXY(i,.5-pts.getX(i)/1.028,(pts.getY(i)-.86)/.183);
     const mesh=new T.Mesh(geo,gateSkin(T,base,id));mesh.castShadow=false;mesh.receiveShadow=true;body.add(mesh);
   }
+  function createShield(T) {
+    const lib=library(T);
+    if(!lib.shieldGeometry)lib.shieldGeometry=new T.SphereGeometry(1,40,24);
+    const material=new T.ShaderMaterial({
+      transparent:true, depthWrite:false, toneMapped:false,
+      uniforms:{charge:{value:1}},
+      vertexShader:`
+        varying vec3 eyeNormal, eyeDir;
+        varying float shellHeight;
+        void main() {
+          vec4 eye=modelViewMatrix*vec4(position,1.0);
+          eyeNormal=normalMatrix*normal;
+          eyeDir=-eye.xyz;
+          shellHeight=position.y;
+          gl_Position=projectionMatrix*eye;
+        }`,
+      fragmentShader:`
+        uniform float charge;
+        varying vec3 eyeNormal, eyeDir;
+        varying float shellHeight;
+        void main() {
+          float facing=clamp(dot(normalize(eyeNormal),normalize(eyeDir)),0.0,1.0);
+          float edge=1.0-facing;
+          float rim=smoothstep(0.42,0.94,edge);
+          float level=mix(-0.25,0.94,charge);
+          float band=(1.0-smoothstep(0.014,0.050,abs(shellHeight-level)))*smoothstep(0.26,0.70,edge);
+          float strength=mix(0.40,1.0,smoothstep(0.0,0.20,charge));
+          vec3 color=mix(vec3(0.015,0.52,0.48),vec3(0.36,0.96,0.83),max(rim,band));
+          gl_FragColor=vec4(color,strength*clamp(0.012+0.82*rim+0.45*band,0.0,1.0));
+          #include <colorspace_fragment>
+        }`
+    });
+    const shell=new T.Mesh(lib.shieldGeometry,material);
+    shell.position.y=.79;
+    shell.scale.set(1.90,1.80,2.07);
+    shell.renderOrder=3;
+    shell.visible=false;
+    return shell;
+  }
   function create(T,color,id) {
     const l=library(T),group=new T.Group(),body=new T.Group();group.add(body);
     const p=new B(T),m=new B(T),w=new B(T),glass=new B(T),lamps=new B(T);
-    const base=new T.Color(color===undefined?0xb94828:color),shade=base.clone().multiplyScalar(.69),edge=base.clone().lerp(new T.Color(0xdac6a4),.15),inner=base.clone().multiplyScalar(.53);
+    const base=new T.Color(color===undefined?0xb94828:color),shade=base.clone().multiplyScalar(.69),edge=base.clone().lerp(new T.Color(0xdac6a4),.09),inner=base.clone().multiplyScalar(.43);
     const black=0x252928,metal=0xa7a699,charcoal=0x313431,steel=0x656963,cream=0xe6d4a3;
     // Chassis ladder, brackets, skids and engine remain visible through the suspension.
     for(const s of [-1,1]){
@@ -245,7 +308,7 @@
     for(const s of [-1,1]){
       for(let i=0;i<ends.length-1;i++){
         const a=ends[i],b=ends[i+1],dir=[s,0,0],v=(x,y,z)=>[x*s,y,z];
-        p.quad(v(.667,rocker(a),a),v(.667,rocker(b),b),v(.691,top(b)-.065,b),v(.691,top(a)-.065,a),dir,base);
+        p.quad(v(.667,rocker(a),a),v(.667,rocker(b),b),v(.691,top(b)-.065,b),v(.691,top(a)-.065,a),dir,base,[shade,shade,base,base]);
         p.quad(v(.691,top(a)-.065,a),v(.691,top(b)-.065,b),v(.657,top(b),b),v(.657,top(a),a),[s,.5,0],edge);
         p.quad(v(.667,rocker(a),a),v(.667,rocker(b),b),v(.61,rocker(b)-.012,b),v(.61,rocker(a)-.012,a),[s,-1,0],shade);
         if(b<-.24){
@@ -353,13 +416,14 @@
       const len=.004+.040*Math.pow(wear(),2.2),thick=.002+.006*wear(),tilt=(wear()-.5)*.012;
       const vv=(h,d)=>[x,y+h,z+d];m.quad(vv(0,-len),vv(thick,.1*len),vv(tilt,len),vv(-thick,0),[side,0,0],wear()<.65?0xa29378:0x817766);
     }
-    addBatch(body,p,l.paint);addBatch(body,m,l.hardware);addBatch(body,w,l.rubber);addBatch(body,glass,l.glass,false);addBatch(body,lamps,l.lamps,false);
+    const paint=l.paint.clone();
+    paint.emissiveIntensity=0;
+    const shell=addBatch(body,p,paint);
+    addBatch(body,m,l.hardware);addBatch(body,w,l.rubber);addBatch(body,glass,l.glass,false);addBatch(body,lamps,l.lamps,false);
     const pm=plate(T,id);if(pm){const plateMesh=new T.Mesh(new T.PlaneGeometry(.293,.085),pm);plateMesh.position.set(0,.778,-1.303);plateMesh.rotation.y=PI;body.add(plateMesh);}
     const flag=createFlag(T);flag.position.set(-.098,.878,-.844);body.add(flag);flag.visible=false;
-    const glowBatch=new B(T);for(const s of [-1,1]){
-      glowBatch.box(s*.682,.803,-.751,.029,.026,.82,0x5ef7e0);glowBatch.box(s*.456,.791,-1.304,.241,.022,.018,0x8effed);
-    }
-    const glow=addBatch(body,glowBatch,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.85}),false);glow.visible=false;
+    const turret=createTurret(T);group.add(turret);
+    const shield=createShield(T);group.add(shield);
     const wd=[],springs=[],links=[],axles=[],libpart=parts(T);
     const movingMesh=g=>{const mesh=new T.Mesh(g,l.hardware);group.add(mesh);mesh.castShadow=false;mesh.receiveShadow=true;return mesh;};
     for(let i=0;i<4;i++){
@@ -368,17 +432,28 @@
       wd.push({carrier,spinner});springs.push(movingMesh(libpart.spring));links.push(movingMesh(libpart.link));
     }
     axles.push(movingMesh(libpart.axle),movingMesh(libpart.axle));
-    const vis={T,group,body,flag,glow,wheels:wd,springs,links,axles,spin:0,tmpA:new T.Vector3(),tmpB:new T.Vector3(),dir:new T.Vector3(),up:new T.Vector3(0,1,0)};
-    update(vis,{x:0,y:0,z:0,yaw:0,pitch:0,roll:0,steer:0,speed:0,wheelY:[.43,.43,.43,.43]},0,0,false,false);
+    const roofCorners=[rear[2],rear[3],front[2],front[3]];
+    const vis={T,group,body,shell,roofCorners,flag,shield,turret,paint,hitRemaining:0,wheels:wd,springs,links,axles,spin:0,tmpA:new T.Vector3(),tmpB:new T.Vector3(),dir:new T.Vector3(),up:new T.Vector3(0,1,0)};
+    update(vis,{x:0,y:0,z:0,yaw:0,pitch:0,roll:0,steer:0,speed:0,wheelY:[.43,.43,.43,.43]},0,0,false,0);
     return vis;
   }
   function fit(v,mesh,a,b) {
     const d=v.dir.subVectors(b,a);const len=d.length();mesh.position.copy(a);mesh.scale.set(1,Math.max(.0001,len),1);if(len>1e-5)mesh.quaternion.setFromUnitVectors(v.up,d.multiplyScalar(1/len));
   }
-  function update(v,s,dt,time,hasFlag,protectedNow) {
+  function impact(v,type) {
+    v.paint.emissive.setHex(type==='trapmine'?0xff4419:0xff792e);
+    v.hitRemaining=.68;
+  }
+  function update(v,s,dt,time,hasFlag,shieldCharge) {
     const body=v.body,a=v.tmpA,b=v.tmpB,wh=s.wheelY,speed=s.speed||0;
     v.group.position.set(s.x||0,s.y||0,s.z||0);v.group.rotation.y=s.yaw||0;
     body.rotation.set(-(s.pitch||0),0,s.roll||0,'ZXY');
+    v.turret.visible=!!s.cannonReady;
+    if(v.turret.visible){
+      // The swivel follows the cabin, while its emitter uses the world-space bearing.
+      v.turret.position.set(0,1.638,.105).applyQuaternion(body.quaternion);
+      v.turret.rotation.y=Number.isFinite(s.turretYaw)?s.turretYaw-v.group.rotation.y:0;
+    }
     v.spin=Number.isFinite(s.wheelSpin)?s.wheelSpin:(v.spin+speed*(dt||0)/.43)%TAU;
     for(let i=0;i<4;i++){
       const side=Math.sign(offX[i]),z=offZ[i],ys=wh&&Number.isFinite(wh[i])?wh[i]:.43;
@@ -394,7 +469,10 @@
       a.set(.76,pa.y-.06*grade,pa.z);b.set(-.76,pb.y+.06*grade,pb.z);fit(v,v.axles[i],a,b);
     }
     v.flag.visible=!!hasFlag;if(hasFlag)v.flag.userData.animate(time||0,speed);
-    v.glow.visible=!!hasFlag&&!!protectedNow;if(v.glow.visible)v.glow.material.opacity=.65+.35*Math.cos((time||0)*13);
+    v.shield.visible=!!hasFlag&&shieldCharge>0;
+    if(v.shield.visible)v.shield.material.uniforms.charge.value=shieldCharge;
+    v.hitRemaining=Math.max(0,v.hitRemaining-dt);
+    v.paint.emissiveIntensity=1.7*(v.hitRemaining/.68)**2;
   }
-  window.GarageTrucks={create,update,createFlag};
+  window.GarageTrucks={create,update,createFlag,impact};
 })();

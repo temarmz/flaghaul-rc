@@ -1,8 +1,8 @@
 /*
  * Real two-player browser smoke test. Run: node tests/room-browser.cjs
  * Requires a local Chrome/Chromium; use CHROME_BIN=/path/to/chrome if needed.
- * No Node packages, external signaling service, mocked RTC, or game
- * state writes. Two isolated temporary Chrome profiles each own a foreground tab.
+ * No Node packages, external signaling service or mocked RTC. After the ordinary
+ * race, a host-side placement fixture exercises pickups in two real browsers.
  * The static HTTP origin exists only on 127.0.0.1 for the lifetime of this test.
  */
 'use strict';
@@ -30,7 +30,7 @@ function serve(){
 // Install trivial capture wrappers before a possibly eager lobby is created.
 // Transport and simulation are genuine; observation hooks forward every argument.
 function observe(){
-  const qa=window.roomQA={net:null,sim:null,camera:null,hist:[],mineIDs:new Set(),oilIDs:new Set(),maxMine:0,maxOil:0,log:[],largestRAF:0,npack:0,lastPack:null};
+  const qa=window.roomQA={net:null,sim:null,camera:null,hist:[],mineIDs:new Set(),oilIDs:new Set(),maxMine:0,maxOil:0,shots:new Map(),sawBoost:false,log:[],largestRAF:0,npack:0,lastPack:null};
   const trace=o=>{qa.log.push([Math.round(performance.now()),o]);if(qa.log.length>20)qa.log.shift();};
   for(const [name,target] of [['GarageNet','net'],['GarageSim','sim']]){
     const capture=obj=>{
@@ -59,6 +59,8 @@ function observe(){
     const mode=document.body?.dataset.mode||'';if(mode!==lastMode){lastMode=mode;trace(['phase',mode]);}
     const s=qa.sim;if(s&&s.cars?.length&&qa.net?.slot>=0){
       const guest=s.cars[1];qa.maxMine=Math.max(qa.maxMine,guest?.mineCd||0);qa.maxOil=Math.max(qa.maxOil,guest?.oilCd||0);
+      if(guest?.boosting)qa.sawBoost=true;
+      for(const shot of s.shots||[])if(shot.owner===1)qa.shots.set(shot.id,shot.target);
       for(const h of s.hazards||[])if(h.owner===1&&(h.type==='mine'||h.type==='oil'))(h.type==='mine'?qa.mineIDs:qa.oilIDs).add(h.id);
       if(Number.isFinite(s.time)&&qa.hist[qa.hist.length-1]?.t!==s.time){const q=qa.state();qa.hist.push(q);if(qa.hist.length>220)qa.hist.shift();}
     }requestAnimationFrame(sample);
@@ -91,12 +93,15 @@ class Tab {
     return new Promise((resolve,reject)=>{const id=++this.seq;const timer=setTimeout(()=>{this.pending.delete(id);reject(Error(this.name+' CDP timeout: '+method));},25000);
       this.pending.set(id,{resolve,reject,timer,method});this.proc.stdio[3].write(JSON.stringify({id,method,params,...(session?{sessionId:session}:{})})+'\0');});
   }
-  async open(url){
+  async prepare(){
     const ts=await this.send('Target.getTargets'),tab=ts.targetInfos.find(t=>t.type==='page');
     this.session=(await this.send('Target.attachToTarget',{targetId:tab.targetId,flatten:true})).sessionId;
     for(const domain of ['Page','Runtime','Network'])await this.send(domain+'.enable');
-    await this.send('Emulation.setDeviceMetricsOverride',{width:768,height:540,deviceScaleFactor:1,mobile:false});
     await this.send('Page.addScriptToEvaluateOnNewDocument',{source:'('+observe.toString()+')()'});
+  }
+  async open(url){
+    await this.prepare();
+    await this.send('Emulation.setDeviceMetricsOverride',{width:768,height:540,deviceScaleFactor:1,mobile:false});
     // Test-profile-only fake device permission exposes loopback ICE candidates
     // in headless Chrome. No getUserMedia call or real device is ever used.
     await this.send('Browser.grantPermissions',{origin:new URL(url).origin,permissions:['videoCapture']},null);
@@ -125,7 +130,7 @@ class Tab {
     // no monkeypatching WebGL/THREE, no creating another camera.
     const group='room-camera',proto=await this.send('Runtime.evaluate',{expression:'THREE.PerspectiveCamera.prototype',objectGroup:group});
     const list=await this.send('Runtime.queryObjects',{prototypeObjectId:proto.result.objectId,objectGroup:group});
-    const val=await this.send('Runtime.callFunctionOn',{objectId:list.objects.objectId,functionDeclaration:`function(){const all=Array.from(this).filter(c=>c.isPerspectiveCamera&&!c.isArrayCamera);const game=all.filter(c=>c.near===.09&&c.far===128&&[54,66].includes(c.fov));roomQA.camera=game.length===1?game[0]:null;return {found:game.length,known:all.map(c=>[c.fov,c.near,c.far,c.position.x,c.position.z])};}`,returnByValue:true});
+    const val=await this.send('Runtime.callFunctionOn',{objectId:list.objects.objectId,functionDeclaration:`function(){const all=Array.from(this).filter(c=>c.isPerspectiveCamera&&!c.isArrayCamera);const game=all.filter(c=>c.name==='Chase camera');roomQA.camera=game.length===1?game[0]:null;return {found:game.length,known:all.map(c=>[c.fov,c.near,c.far,c.position.x,c.position.z])};}`,returnByValue:true});
     await this.send('Runtime.releaseObjectGroup',{objectGroup:group});const data=val.result.value;assert.equal(data.found,1,this.name+' unique chase camera: '+JSON.stringify(data.known));
   }
   async close(){
@@ -193,6 +198,33 @@ async function run(){
       if(prior&&Math.abs(prior.t-g.t)<.28&&prior.owner===g.owner&&g.scores.every((v,i)=>Math.abs(v-prior.scores[i])<.31)&&Math.hypot(prior.flag.x-g.flag.x,prior.flag.z-g.flag.z)<3.1)matches++;}
     assert(matches>=3,'at least three matching nonzero scores, flag carriers and positions at the same simulation time; got '+matches);
     console.log('PASS synchronized flag owner, position and cumulative scores ('+matches+' frames)');
+    // Place the guest at real distant pickups on the host. Normal simulation,
+    // keyboard input, packets and rendering perform every subsequent action.
+    async function placeAt(type){
+      return host.eval(`(()=>{
+        const s=roomQA.sim,p=s.pickups.find(p=>p.type===${JSON.stringify(type)}&&p.cooldown===0&&p.x>30&&p.z<0);
+        const car=s.cars[1];
+        Object.assign(car,{x:p.x,y:p.y,z:p.z,vx:0,vy:0,vz:0,speed:0,yaw:-Math.PI/2});
+        if(p.type==='cannon'){
+          const target=s.cars[0],x=p.x-18,z=p.z;
+          Object.assign(target,{x,y:GarageArena.height(x,z,0),z,vx:0,vy:0,vz:0,speed:0});
+          s.owner=0;s.protection=0;
+        }
+        return p.id;
+      })()`);
+    }
+    const boost=await placeAt('boost');
+    await Promise.all(tabs.map(t=>t.wait('roomQA.sim.cars[1].boostCharges>0 && roomQA.sim.pickups['+boost+'].cooldown>0','collected boost')));
+    const charges=await guest.eval('roomQA.sim.cars[1].boostCharges');
+    await guest.tap('ShiftLeft');
+    await Promise.all(tabs.map(t=>t.wait('roomQA.sawBoost && roomQA.sim.cars[1].boostCharges==='+ (charges-1),'spent boost')));
+    const cannon=await placeAt('cannon');
+    await Promise.all(tabs.map(t=>t.wait('roomQA.sim.cars[1].cannonReady && roomQA.sim.cars[1].aimTarget===0 && roomQA.sim.pickups['+cannon+'].cooldown>0','armed guest aiming at host')));
+    await guest.tap('KeyF');
+    await Promise.all(tabs.map(t=>t.wait('!roomQA.sim.cars[1].cannonReady && roomQA.shots.size>0','guest fired')));
+    const seenShots=await Promise.all(tabs.map(t=>t.eval('Array.from(roomQA.shots.entries())')));
+    assert(seenShots[0].some(([id,target])=>target===0&&seenShots[1].some(([other,aim])=>other===id&&aim===target)),'same guest shot and target on host and guest');
+    console.log('PASS guest picked up and spent boost and cannon, matching cooldowns, target and shot ID');
     const hostTime=await host.eval('roomQA.sim.time');
     await guest.eval('roomQA.net.close();true');
     await host.wait("roomQA.net.role==='host'&&roomQA.net.count===1&&roomQA.net.slots[0]===0",'guest departure');
@@ -201,4 +233,5 @@ async function run(){
     console.log('PASS disconnect, host continues, no runtime errors or external page requests');
   }finally{await Promise.allSettled(tabs.map(t=>t.close()));server.closeAllConnections();await new Promise(r=>server.close(r));}
 }
-run().catch(err=>{console.error(err.message);process.exitCode=1;});
+module.exports={Tab,chooseChrome,serve};
+if(require.main===module)run().catch(err=>{console.error(err.message);process.exitCode=1;});
