@@ -136,9 +136,13 @@
   }
   function height(x,z){return rampHeight(x,z)||roadAt(x,z,'height');}
   function surface(x,z){return rampHeight(x,z)>.003?'wood':roadAt(x,z,'surface');}
-  const pickups=[4,26,48,69,91,113,135,159,179,201,218,244].map((i,id)=>{
-    const p=offset(line[i],(id%3-1)*2.1);
-    return {...p,id,type:id%2?'cannon':'boost',y:height(p.x,p.z)};
+  // Each sector has three separated positions, clear of the ramps and tyre rows.
+  const pickups=[18,49,81,114,141,174,205,240].map((i,id)=>{
+    const spots=[0,5,-5].map((shift,k)=>{
+      const p=offset(line[i+shift],((id+k)%3-1)*2.25);
+      return {...p,y:height(p.x,p.z)};
+    });
+    return {...spots[0],spots,slot:0,id,type:id%2?'cannon':'boost'};
   });
   function build(T,scene){
     const group=new T.Group();scene.add(group);

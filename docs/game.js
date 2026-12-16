@@ -7,12 +7,17 @@ const introLength=4.8;
 function race(){return GarageArena===arenas.circuit;}
 function selectLevel(name){
  level=name;
+ document.body.dataset.course=name;
+ $('#back-step span').textContent=name==='circuit'?'Портовое кольцо':'Мастерская';
+ $('.arena-tag use').setAttribute('href',name==='circuit'?'#i-flag':'#i-garage');
  for(const b of document.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',String(b.dataset.level===name));
  $('.arena-tag strong').textContent=name==='circuit'?'Портовое кольцо':'Мастерская';
 }
 function menuStep(car){
  $('#level-step').hidden=car;$('#car-step').hidden=!car;
- (car?$('#start'):$('[data-level][aria-pressed=true]')).focus();
+ $('#menu').classList.toggle('choosing',car);
+ if(car)showroom.show();
+ (car?$('.swatch[aria-pressed=true]'):$('[data-level][aria-pressed=true]')).focus({preventScroll:true});
 }
 function loadCourse(){
  GarageArena=arenas[level];
@@ -88,7 +93,10 @@ function guardRemaining(){
  const age=lobby?.net?.role==='guest'&&mode==='play'?(performance.now()-roundStamp)/1000:0;
  return Math.max(0,sim.protection-age);
 }
-function buildSwatches(){const parent=$('#colors');parent.replaceChildren();choices.forEach(([c,n],i)=>{let b=document.createElement('button');b.className='swatch';b.style.setProperty('--swatch',c);b.title=n;b.setAttribute('aria-label',n);b.setAttribute('aria-pressed',String(livery===i));b.onclick=()=>{livery=i;store.set('color',String(i));for(const [j,x] of [...parent.children].entries())x.setAttribute('aria-pressed',String(i===j))};parent.append(b)})}
+const showroom=GarageShowroom.create(choices,livery,index=>{
+ livery=index;
+ store.set('color',String(index));
+});
 function makeEnvironment(T){let el=document.createElement('canvas');el.width=256;el.height=128;let c=el.getContext('2d'),g=c.createLinearGradient(0,0,0,128);g.addColorStop(0,'#a49e8c');g.addColorStop(.38,'#dccaaa');g.addColorStop(.53,'#797467');g.addColorStop(.74,'#908777');g.addColorStop(1,'#968e80');c.fillStyle=g;c.fillRect(0,0,256,128);c.fillStyle='#ffefd5';for(let x of [22,49,76,103])c.fillRect(x,27,21,30);c.fillStyle='#4a4b41';c.fillRect(139,44,58,18);let tex=new T.CanvasTexture(el);tex.colorSpace=T.SRGBColorSpace;tex.mapping=T.EquirectangularReflectionMapping;const pm=new T.PMREMGenerator(renderer);const rt=pm.fromEquirectangular(tex);scene.environment=rt.texture;pm.dispose();tex.dispose();scene.userData.envTarget=rt}
 function createFX(T){
  const N=120,geo=new T.BufferGeometry(),velocity=new Float32Array(N*3),life=new Float32Array(N);
@@ -601,7 +609,7 @@ function sendWorld(){
  const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
  n.broadcast({kind:'race6',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
    scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
-   pickupTimers:sim.pickups.map(p=>q(p.cooldown)),events:outboundEvents()});
+   pickupTimers:sim.pickups.map(p=>q(p.cooldown)),pickupSlots:sim.pickups.map(p=>p.slot||0),events:outboundEvents()});
  netClock=0;
 }
 function validWorld(p){
@@ -617,12 +625,17 @@ function validWorld(p){
      &&num(c.boostCharges,0,3)&&typeof c.cannonReady==='boolean'&&index(c.aimTarget)&&Number.isFinite(c.turretYaw))
    &&Array.isArray(p.hazards)&&p.hazards.length<=128&&p.hazards.every(h=>point(h)&&Number.isInteger(h.id)&&['mine','oil'].includes(h.type)&&index(h.owner)&&num(h.life,-.1,100))
    &&Array.isArray(p.pickupTimers)&&p.pickupTimers.length===GarageArena.pickups.length&&p.pickupTimers.every(t=>num(t,0,120))
+   &&Array.isArray(p.pickupSlots)&&p.pickupSlots.length===GarageArena.pickups.length
+   &&p.pickupSlots.every((k,i)=>Number.isInteger(k)&&k>=0&&k<(GarageArena.pickups[i].spots?.length||1))
    &&Array.isArray(p.shots)&&p.shots.length<=32&&p.shots.every(s=>point(s)&&Number.isSafeInteger(s.id)&&index(s.owner)&&s.owner>=0
      &&index(s.target)&&Number.isFinite(s.yaw)&&Number.isFinite(s.pitch)&&num(s.life,0,30))
    &&Array.isArray(p.events)&&p.events.length<=55;
 }
 function receiveWorld(p){if(dialogContext==='graphics-lost'||lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
-try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{v.cooldown=p.pickupTimers[i]});for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.gatesPassed=p.passed[i];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
+try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{
+  v.cooldown=p.pickupTimers[i];
+  if(v.spots){v.slot=p.pickupSlots[i];Object.assign(v,v.spots[v.slot]);}
+});for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.gatesPassed=p.passed[i];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
 if(fresh||p.phase!==mode){if(p.phase==='done'){if(fresh||mode!=='done')finish()}else if(p.phase==='paused'){modeTo('paused');A.enabled(false);clearInput();panel('hostpause','СЕТЕВОЙ ЗАЕЗД','Пауза у ведущего','<p class="dialog-text">Матч продолжится, когда вернётся ведущий.</p>',[['Выйти из комнаты',home,false]])}
 else {if(fresh||['hostpause','result'].includes(dialogContext))closePanel();modeTo(p.phase);A.enabled(p.phase==='play')}}
 cd=p.cd;if(p.phase==='countdown')startLights(cd);else if(p.phase==='play')startLights(-p.t);else $('#countdown').hidden=true;
@@ -676,5 +689,5 @@ for(const button of document.querySelectorAll('[data-input]')){
 function warmRoom(){if(stageBuilt||mode!=='menu')return;try{buildStage();makeCars();updateModel(0);chase(1,true);renderer.shadowMap.needsUpdate=true;renderer.render(scene,cam)}catch(e){home();panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Открой игру в браузере с включённым WebGL.</p>',[['В гараж',closePanel,true]])}}
 lobby=GarageLobby.create({panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){if(dialogContext==='graphics-lost')return;home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['В сетевую мастерскую',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
 document.addEventListener('pointerdown',()=>{if(dialogContext==='network')A.init()});document.addEventListener('keydown',e=>{if(dialogContext==='network'&&e.key==='Enter')A.init()});
-$('#online').onclick=()=>{A.init();lobby.open()};buildSwatches();modeTo('menu');requestAnimationFrame(frame);const invitation=new URLSearchParams(location.hash.slice(1)).get('room');if(invitation){lobby.open(invitation.slice(0,80))}
+$('#online').onclick=()=>{A.init();lobby.open()};modeTo('menu');requestAnimationFrame(frame);const invitation=new URLSearchParams(location.hash.slice(1)).get('room');if(invitation){lobby.open(invitation.slice(0,80))}
 })();

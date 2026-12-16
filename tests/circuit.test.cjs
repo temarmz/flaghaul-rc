@@ -21,11 +21,47 @@ assert(sim.winner>0);assert.equal(sim.cars[sim.winner].gatesPassed,3*arena.gates
 console.log('PASS ordered gates, wrong direction, three laps, reset and autonomous race in '+sim.time.toFixed(1)+'s.');
 
 const boosts=arena.pickups.filter(p=>p.type==='boost'),cannons=arena.pickups.filter(p=>p.type==='cannon');
-assert.equal(boosts.length,6);assert.equal(cannons.length,6);
-for(const [i,p] of arena.pickups.entries()){
-  assert(!arena.railContact(p.x,p.z,p.y,1.3));
-  assert.equal(p.y,arena.height(p.x,p.z));
-  for(const other of arena.pickups.slice(i+1))assert(Math.hypot(p.x-other.x,p.z-other.z)>39);
+assert.equal(boosts.length,4);assert.equal(cannons.length,4);
+for(const [i,p] of arena.pickups.entries())for(const pos of p.spots){
+  assert(!arena.railContact(pos.x,pos.z,pos.y,1.3));
+  assert.equal(pos.y,arena.height(pos.x,pos.z));
+  assert.equal(arena.surface(pos.x,pos.z),'rubber');
+  assert(arena.obstacles.every(o=>Math.hypot(pos.x-o.x,pos.z-o.z)>3));
+  for(const other of arena.pickups.slice(i+1))for(const alt of other.spots)
+    assert(Math.hypot(pos.x-alt.x,pos.z-alt.z)>39);
+}
+// No instant refill, even if a driver waits on the next position.
+for(const type of ['boost','cannon']){
+  const session=GarageSim.create(arena),driver=session.cars[0];
+  const item=session.pickups.find(p=>p.type===type);
+  assert(session.pickups.every(v=>v.cooldown>0));
+  const advance=n=>{for(let i=0;i<n;i++)session.step(1/90,{},remote);};
+  advance(90*8);
+  const old={...item};
+  Object.assign(driver,{x:item.x,z:item.z,y:item.y});
+  advance(1);
+  assert(item.cooldown>=(type==='boost'?11:15));
+  assert(Math.hypot(item.x-old.x,item.z-old.z)>12);
+  for(let i=0;i<20;i++){
+    Object.assign(driver,{x:item.x,z:item.z,y:item.y,vx:0,vz:0});
+    advance(90);
+    assert(item.cooldown>0);
+  }
+  Object.assign(driver,{...arena.grid[0],vx:0,vz:0});
+  advance(90);
+  assert.equal(item.cooldown,0);
+  session.reset();
+  assert.notEqual(session.pickups[old.id].slot,old.slot);
+}
+// Three armed bots cannot lock the same car. A nearer bot beats a distant human.
+{
+  const session=GarageSim.create(arena);
+  for(const c of session.cars.slice(1))c.cannonReady=true;
+  session.cars[0].z+=16;
+  session.step(1/90,{});
+  const targets=session.cars.slice(1).map(c=>c.aimTarget);
+  assert.notEqual(targets[0],0);
+  assert.equal(new Set(targets.filter(id=>id>=0)).size,targets.filter(id=>id>=0).length);
 }
 for(const side of [-1,1]){
   sim.reset();
@@ -44,7 +80,7 @@ Object.assign(escaped,{x:0,z:0,gatesPassed:5});
 for(let i=0;i<150;i++)sim.step(1/90,{},remote);
 assert.equal(escaped.gatesPassed,5);
 assert(Math.hypot(escaped.x-lastGate.x,escaped.z-lastGate.z)<5);
-console.log('PASS both rails, twelve separated collectibles and checkpoint recovery without lap credit.');
+console.log('PASS both rails, eight separated collectibles and checkpoint recovery without lap credit.');
 const r=arena.rails[15],span=Math.sqrt(r.squared),nx=-r.side*r.dz/span,nz=r.side*r.dx/span;
 for(const y of [.7,2.4]){
   sim.reset();

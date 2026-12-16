@@ -172,6 +172,15 @@ async function run(){
       await Promise.all(tabs.map(t=>t.wait("document.querySelector('[data-level=circuit]').getAttribute('aria-pressed')==='true' && roomQA.sim.owner===-1 && roomQA.sim.cars.some(c=>c.gatesPassed>1)",'synchronized checkpoint',30000)));
       assert(await guest.eval("document.querySelector('#positions').textContent.includes('1/3')"));
       for(const t of tabs)assert.deepEqual(t.errors,[]);
+      const moved=await host.eval(`(()=>{
+        const sim=roomQA.sim,p=sim.pickups[0];
+        p.cooldown=0;
+        Object.assign(sim.cars[0],{x:p.x,y:p.y,z:p.z,vx:0,vz:0,boostCharges:0});
+        return (p.slot+1)%p.spots.length;
+      })()`);
+      await guest.wait('roomQA.sim.pickups[0].slot==='+moved+' && roomQA.sim.pickups[0].cooldown>0','shared next spawn');
+      const coords='roomQA.sim.pickups.slice(0,1).map(p=>[p.x,p.y,p.z])';
+      assert.deepEqual(await host.eval(coords),await guest.eval(coords));
       console.log('PASS guest adopts host circuit, sees lap standings and receives checkpoint progress');
       return;
     }

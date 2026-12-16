@@ -3,7 +3,7 @@
   "use strict";
   const H = 1 / 90, G = 27.5, GOAL = 60, GUARD = 2, TAU = Math.PI * 2;
   const RULES = Object.freeze({goal:GOAL, protection:GUARD, mineCd:8, oilCd:11, mineLife:19, oilLife:13, boostDuration:1.15, maxBoost:3, boostRespawn:8, cannonRespawn:12, repick:1.15});
-  const RACE = {pickupRespawn:.65, catchUpDistance:12, maxExtraBoost:1.8};
+  const RACE = {catchUpDistance:12, maxExtraBoost:1.8};
   const LX = [.82, -.82, .82, -.82], LZ = [.80, .80, -.82, -.82], R = .43, CAB_HEIGHT = 1.65;
   const HOME = [[0,-11],[-11,-3],[11,4],[-6,13]];
   const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
@@ -23,7 +23,7 @@
     const nextAttack=new Float64Array(4);
     const held=new Uint8Array(4), queued=new Uint8Array(4);
     const edgeBits=i=>(i.jump?1:0)|(i.mine?2:0)|(i.oil?4:0);
-    let previewing=false;
+    let previewing=false,round=0;
     function event(type, car, from, strength) {
       if(previewing)return;
       if(sim.events.length > 200) sim.events.splice(0,100);
@@ -42,7 +42,12 @@
       sim.owner=-1; sim.hold=sim.protection=sim.time=0; sim.winner=-1;
       sim.cars.splice(0,sim.cars.length,...HOME.map((_,i)=>makeCar(i)));
       sim.events.length=0; sim.hazards.length=0;sim.shots.length=0;sim.scores.fill(0);
-      sim.pickups.splice(0,sim.pickups.length,...(arena.pickups||[]).map(p=>({...p,cooldown:0})));
+      sim.pickups.splice(0,sim.pickups.length,...(arena.pickups||[]).map(p=>{
+        if(!p.spots)return {...p,cooldown:0};
+        const slot=round%p.spots.length;
+        return {...p,...p.spots[slot],slot,cooldown:1.5+p.id*.8};
+      }));
+      round++;
       sim.flag.x=arena.spawn?arena.spawn.x:0;sim.flag.z=arena.spawn?arena.spawn.z:0;
       sim.flag.y=floor(sim.flag.x,sim.flag.z,0);
       nextAttack.fill(0);contacts.fill(-10); debt=0;nextHazard=nextShot=1;humanMask=1;held.fill(0);queued.fill(0);
@@ -70,7 +75,7 @@
         z=clamp(c.z-Math.cos(c.yaw)*back,-bz+1,bz-1);
       const h={id:nextHazard++,type,x,z,y:floor(x,z,c.y),owner:c.id,armed:false,life:type==='mine'?RULES.mineLife:RULES.oilLife,
         arm:type==='mine'?.42:.27, hits:0};
-      sim.hazards.push(h);c[cd]=RULES[cd];c.weaponGap=arena.gates?6:1.25;event(type,c.id);
+      sim.hazards.push(h);c[cd]=RULES[cd];c.weaponGap=arena.gates?9:1.25;event(type,c.id);
     }
     function skid(c,sign){
       c.skid=1.55;c.skidDir=sign;c.grip=.19;c.yawV=sign*2.7;
@@ -91,7 +96,7 @@
             }else{
               skid(c,sign);
             }
-            nextAttack[c.id]=sim.time+4;
+            nextAttack[c.id]=Math.max(nextAttack[c.id],sim.time+4);
             const hit=event(mine?'trapmine':'trapoil',c.id,h.owner,mine?.95:.65);
             if(sim.owner===c.id)hit.flagResult=sim.protection>0?'guarded':'dropped';
             drop(c,h.owner);
@@ -113,16 +118,6 @@
       if(c.weaponGap>0||!c.grounded||sim.time<2.1)return 0;
       const px=c.x-Math.sin(c.yaw)*1.77,pz=c.z-Math.cos(c.yaw)*1.77;
       if(arena.gates){
-        // Cover the middle of the road before the chasing driver arrives.
-        const leader=sim.cars[leadingPlayer()];
-        const gap=(sim.scores[c.id]-sim.scores[leader.id])*arena.length;
-        if(c.id===3&&gap>14&&gap<37&&c.speed>10&&sim.time>=nextAttack[leader.id]){
-          const p=arena.nearest(px,pz);
-          if(Math.abs((px-p.x)*p.dz-(pz-p.z)*p.dx)<.7){
-            if(c.mineCd<=0)return 1;
-            if(c.oilCd<=0&&c.mineCd<4)return 2;
-          }
-        }
         // A passing car needs to arrive after the trap arms, not while still alongside.
         for(const e of sim.cars)if(e!==c&&sim.time>=nextAttack[e.id]){
           const dx=px-e.x,dz=pz-e.z,speed2=e.vx*e.vx+e.vz*e.vz;
@@ -156,9 +151,13 @@
     }
     function collect(dt) {
       for(const p of sim.pickups){
-        p.cooldown=Math.max(0,p.cooldown-dt);
-        if(p.cooldown>1e-8)continue;
-        p.cooldown=0;
+        if(p.cooldown>0){
+          p.cooldown=Math.max(0,p.cooldown-dt);
+          if(p.cooldown>1e-8)continue;
+          // Never materialise an item under a truck or just ahead of it.
+          if(p.spots&&sim.cars.some(c=>distance(c,p)<32)){p.cooldown=.5;continue;}
+          p.cooldown=0;
+        }
         let collector=null,near=1.76;
         for(const c of sim.cars){
           if(!canCollect(c,p)||Math.abs(c.y-p.y)>1.16)continue;
@@ -168,7 +167,12 @@
         if(!collector)continue;
         if(p.type==='boost')collector.boostCharges++;
         else {collector.cannonReady=true;collector.turretYaw=collector.yaw;}
-        p.cooldown=arena.gates?RACE.pickupRespawn:(p.type==='boost'?RULES.boostRespawn:RULES.cannonRespawn);
+        p.cooldown=p.type==='boost'?RULES.boostRespawn:RULES.cannonRespawn;
+        if(p.spots){
+          p.slot=(p.slot+1)%p.spots.length;
+          Object.assign(p,p.spots[p.slot]);
+          p.cooldown+=3+(p.id+p.slot)%3;
+        }
         Object.assign(event('pickup',collector.id),{item:p.type,pickup:p.id});
       }
     }
@@ -192,14 +196,19 @@
       for(const other of sim.cars){
         if(c===other)continue;
         const d=Math.hypot(other.x-c.x,other.y-c.y,other.z-c.z);
-        const score=raceBot&&(humanMask&(1<<other.id))&&d<32 ? d-32 : d;
-        if(score<nearest){nearest=score;target=other;}
+        if(raceBot){
+          // Choose by distance, excluding a rival already covered by another bot.
+          if(d>30||sim.time<nextAttack[other.id]||sim.shots.some(s=>s.target===other.id))continue;
+          if(sim.cars.some(b=>b!==c&&!(humanMask&(1<<b.id))&&b.cannonReady&&b.aimTarget===other.id))continue;
+        }
+        if(d<nearest){nearest=d;target=other;}
       }
       return target;
     }
     function aim(c,dt) {
       if(!c.cannonReady){c.aimTarget=-1;c.turretYaw=c.yaw;return;}
       const target=targetFor(c);
+      if(!target){c.aimTarget=-1;return;}
       c.aimTarget=target.id;
       const desired=Math.atan2(target.x-c.x,target.z-c.z);
       c.turretYaw=ang(c.turretYaw+clamp(ang(desired-c.turretYaw),-7*dt,7*dt));
@@ -332,31 +341,15 @@
       }
       c.route=null;return null;
     }
-    function leadingPlayer(){
-      let best=0;
-      for(let i=1;i<4;i++)if((humanMask&(1<<i))&&sim.scores[i]>sim.scores[best])best=i;
-      return best;
-    }
-    // Shmel switches from covering the player to chasing the race leader
-    // later on lap three. The other drivers sprint on the final straight.
-    function finalPush(c){
-      return c.gatesPassed>=arena.gates.length*3-(c.id===3?22:5);
-    }
     function pursuitPower(c){
       if(!arena.gates||previewing||humanMask&(1<<c.id))return 0;
-      // On the last half lap, only a collected boost can close the gap.
       if(c.gatesPassed>=arena.gates.length*2.5)return 0;
-      const front=sim.scores[leadingPlayer()];
-      const gap=(front-sim.scores[c.id])*arena.length;
-      return clamp((gap+5)/23,0,1)*(c.id===3?5.5:2.4);
+      const gap=(Math.max(...sim.scores)-sim.scores[c.id])*arena.length;
+      return clamp((gap-12)/42,0,1)*(c.id===3?2.4:1.6);
     }
     function circuitShot(c,target){
       if(sim.time<nextAttack[target.id]||sim.shots.some(s=>s.target===target.id))return false;
       const ace=c.id===3;
-      if(!(humanMask&(1<<target.id))){
-        if(ace&&!finalPush(c))return false;
-        if(sim.scores[target.id]<=Math.max(sim.scores[leadingPlayer()],sim.scores[c.id]))return false;
-      }
       // A retreating target has much more time to dodge than an approaching one.
       const closing=(target.x-c.x)*target.vx+(target.z-c.z)*target.vz<0;
       const range=closing?(ace?29:22):(ace?15:11);
@@ -382,15 +375,14 @@
         const x=e.x-c.x,z=e.z-c.z,lead=x*local.dx+z*local.dz;
         const side=(e.x-local.x)*local.dz-(e.z-local.z)*local.dx;
         if(lead< -12||lead>14||Math.abs(side)>5.5||Math.abs(e.y-c.y)>3||e.skid>.6)continue;
-        const player=!!(humanMask&(1<<e.id));
-        const cost=Math.abs(lead)+(player?0:9);
-        if(cost<priority){priority=cost;rival={lead,side,player};}
+        const cost=Math.hypot(x,z);
+        if(cost<priority){priority=cost;rival={lead,side};}
       }
       if(rival&&!missed){
-        const {lead,side,player}=rival;
+        const {lead,side}=rival;
         const inside=side>0?-1:1;
-        if(player&&lead<2.8)lane=side+inside*.35;
-        else if(lead>0)lane=side+inside*(player?1.65:2.65);
+        if(lead<2.8)lane=side+inside*.35;
+        else if(lead>0)lane=side+inside*(id===3?1.65:2.35);
         lane=clamp(lane,-3.6,3.6);
       }
       if(c.grounded&&c.speed>9&&c.jumpDelay<=0&&bend<.95&&c.skid<=0){
@@ -402,10 +394,6 @@
       }
       attackBoost=!missed&&c.grounded&&c.skid<=0&&bend<(id===3?1.12:.98)&&
         (c.speed>7||rival?.lead>0&&c.speed>4);
-      const player=sim.cars[leadingPlayer()];
-      const lead=(sim.scores[id]-sim.scores[player.id])*arena.length;
-      const defend=lead>(id===3?12:18)&&player.gatesPassed>0&&!finalPush(c);
-      if(defend)attackBoost=false;
       for(const j of arena.jumps){
         const x=j.x-c.x,z=j.z-c.z,d=x*local.dx+z*local.dz;
         if(d< -7||d>19||Math.abs(x*local.dz-z*local.dx)>10)continue;
@@ -415,20 +403,19 @@
       // Line up with the pickup early instead of snapping the steering at the last metre.
       if(!missed)for(const p of sim.pickups){
         const x=p.x-c.x,z=p.z-c.z,lead=x*local.dx+z*local.dz;
-        if(!canCollect(c,p)||lead<2||lead>18||p.cooldown>lead/Math.max(8,c.speed))continue;
+        if(!canCollect(c,p)||lead<2||lead>18||p.cooldown>0)continue;
         if(Math.abs(x*local.dz-z*local.dx)>9||Math.abs(c.y-p.y)>7)continue;
         const axis=arena.nearest(p.x,p.z);
-        lane=(p.x-axis.x)*axis.dz-(p.z-axis.z)*axis.dx;
+        const pickupLane=(p.x-axis.x)*axis.dz-(p.z-axis.z)*axis.dx;
+        // Hold the racing line if the detour would leave the inside open.
+        if(Math.abs(pickupLane-lane)>1.4+id*.8)continue;
+        lane=pickupLane;
         break;
       }
       tx=aim.x+aim.dx*behind+aim.dz*lane;tz=aim.z+aim.dz*behind-aim.dx*lane;
       // Do not brake against the boost. Lift only for the tightest corners.
       targetSpeed=(c.boostTime>0||attackBoost&&c.boostCharges?27:23.5)-5*local.grade
         -6*clamp(bend-1,0,1);
-      if(defend&&!c.boostTime){
-        const hold=clamp((lead-16)/28,0,1);
-        targetSpeed=Math.min(targetSpeed,(id===3?16.8:17.5)-hold*(id===3?5:3.1));
-      }
       return {tx,tz,targetSpeed,attackBoost,hop};
     }
     function bot(c,dt) {
@@ -770,7 +757,13 @@
         sim.hold=sim.scores[id];
       }
       collect(H);
-      for(const c of sim.cars){aim(c,H);if(firing&(1<<c.id))fire(c);}
+      for(const c of sim.cars){
+        const previous=c.aimTarget;
+        aim(c,H);
+        if(!(firing&(1<<c.id)))continue;
+        if(arena.gates&&!(humanMask&(1<<c.id))&&c.aimTarget!==previous)continue;
+        fire(c);
+      }
     }
     function step(dt,input,remoteInputs=EMPTY){
       if(sim.winner!==-1 || !Number.isFinite(dt) || dt<=0)return;
