@@ -32,7 +32,7 @@
       return {id,x,z,y,yaw,gatesPassed:0,pitch:0,roll:0,steer:0,speed:0,wheelSpin:0,
         wheelY:[R,R,R,R],vx:0,vz:0,vy:0,grounded:true,boost:0,boosting:false,boostTime:0,boostCharges:0,cannonReady:false,aimTarget:-1,turretYaw:yaw,jumpLift:0,
         vPitch:0,vRoll:0,yawV:0,air:0,jumpDelay:0,impactDelay:0,mineCd:0,oilCd:0,skid:0,skidDir:1,repick:0,weaponGap:0,
-        evadeDir:1,evadePhase:id*1.72,aiJump:0,aiDelay:.32+id*.20,reverseFor:0,
+        evadeDir:1,evadePhase:id*1.72,aiJump:0,aiDelay:arena.gates ? .09+id*.045 : .32+id*.20,reverseFor:0,
         stuckTime:0,grip:1,recoveryDelay:0,airImpact:0,surface:"concrete",route:null,escapeAfter:0};
     }
     function reset(){
@@ -69,6 +69,11 @@
         arm:type==='mine'?.42:.27, hits:0};
       sim.hazards.push(h);c[cd]=RULES[cd];c.weaponGap=1.25;event(type,c.id);
     }
+    function skid(c,sign){
+      c.skid=1.55;c.skidDir=sign;c.grip=.19;c.yawV=sign*2.7;
+      const lateral=clamp(Math.abs(c.speed)*.27,1.75,4.2);
+      c.vx+=Math.cos(c.yaw)*lateral*sign;c.vz-=Math.sin(c.yaw)*lateral*sign;
+    }
     function hazards(dt) {
       for(let i=sim.hazards.length-1;i>=0;i--){
         const h=sim.hazards[i];h.life-=dt;h.arm-=dt;h.armed=h.arm<=0;
@@ -81,9 +86,7 @@
               c.vy=Math.max(c.vy,9.75);c.vPitch+=.65;c.vRoll+=sign*.88;c.grounded=false;c.air=.02;
               c.grip=.58;h.life=0;
             }else{
-              c.skid=1.55;c.skidDir=sign;c.grip=.19;c.yawV=sign*2.7;
-              const lateral=clamp(Math.abs(c.speed)*.27,1.75,4.2);
-              c.vx+=Math.cos(c.yaw)*lateral*sign;c.vz-=Math.sin(c.yaw)*lateral*sign;
+              skid(c,sign);
             }
             const hit=event(mine?'trapmine':'trapoil',c.id,h.owner,mine?.95:.65);
             if(sim.owner===c.id)hit.flagResult=sim.protection>0?'guarded':'dropped';
@@ -116,7 +119,7 @@
           danger=Math.min(danger,Math.hypot(q.x-px,q.z-pz));
         }
       }
-      if(!(danger<(c.id===3?2.45:1.9)||(tail&&(sim.owner===c.id||c.id===2))))return 0;
+      if(!(danger<(c.id===3?2.45:1.9)||(tail&&(arena.gates||sim.owner===c.id||c.id===2))))return 0;
       if(c.id===2&&c.oilCd<=0)return 2;
       if(c.mineCd<=0&&(c.id!==3||danger<1.6||c.oilCd>0))return 1;
       if(c.oilCd<=0)return 2;
@@ -208,8 +211,7 @@
           if(car.id===s.owner||s.y<car.y-.04||s.y>car.y+CAB_HEIGHT+.18)continue;
           const x=s.x-car.x,z=s.z-car.z,cs=Math.cos(car.yaw),sn=Math.sin(car.yaw);
           if(Math.abs(x*cs-z*sn)>1.05||Math.abs(x*sn+z*cs)>1.42)continue;
-          car.vx+=vx*4.1;car.vz+=vz*4.1;car.grip=.62;
-          car.vRoll+=clamp(vx*cs-vz*sn,-1,1)*.52;
+          skid(car,(car.id+s.id)%2?-1:1);
           const hit=event('shotHit',car.id,s.owner,.74);
           hit.shot=s.id;if(sim.owner===car.id)hit.flagResult=sim.protection>0?'guarded':'dropped';
           drop(car,s.owner);spent=true;break;
@@ -297,7 +299,7 @@
     function bot(c,dt) {
       const id=c.id, t=sim.time, owner=sim.owner;
       if(t<c.aiDelay) return EMPTY;
-      let tx=sim.flag.x,tz=sim.flag.z,targetSpeed=12.4+id*.26, dist,hop=false,avoid=.96;
+      let tx=sim.flag.x,tz=sim.flag.z,targetSpeed=12.4+id*.26, dist,attackBoost=false,hop=false,avoid=.96;
       if(arena.gates){
         const gate=arena.gates[(c.gatesPassed+1)%arena.gates.length];
         const along=(c.x-gate.x)*gate.dx+(c.z-gate.z)*gate.dz;
@@ -307,9 +309,25 @@
         const missed=along>0&&(local.i-gate.i+path.length)%path.length<7;
         const aim=missed?gate:ahead;
         const behind=missed?-5:0;
-        const lane=(id-2)*1.3;
+        let lane=(id-2)*1.25;
+        // Take the open side of the nearest rival, then sprint out of the pass.
+        let gap=14;
+        for(const e of sim.cars)if(e!==c){
+          const x=e.x-c.x,z=e.z-c.z,lead=x*local.dx+z*local.dz;
+          const side=(e.x-local.x)*local.dz-(e.z-local.z)*local.dx;
+          if(lead<.4||lead>=gap||Math.abs(side)>4.8||Math.abs(e.y-c.y)>3)continue;
+          gap=lead;
+          lane=clamp(side+(side>0?-3.2:3.2),-3.5,3.5);
+        }
+        attackBoost=!missed&&bend<.48&&(gap<14||c.speed>14);
+        for(const j of arena.jumps){
+          const x=j.x-c.x,z=j.z-c.z,d=x*local.dx+z*local.dz;
+          if(d< -7||d>19||Math.abs(x*local.dz-z*local.dx)>10)continue;
+          const side=(j.x-local.x)*local.dz-(j.z-local.z)*local.dx;
+          lane=id===3&&c.speed>12?side:-Math.sign(side)*2.8;
+        }
         tx=aim.x+aim.dx*behind+aim.dz*lane;tz=aim.z+aim.dz*behind-aim.dx*lane;
-        targetSpeed=16.7+id*.23-5.8*clamp(bend,0,1.35);
+        targetSpeed=18.6+id*.17-5*local.grade-5.2*clamp(bend,0,1.35);
       }else if(owner===id) {
         const rx=bx*.73, rz=bz*.72;
         const theta=Math.hypot(c.x,c.z)>2.6 ? Math.atan2(c.z/rz,c.x/rx) : c.evadePhase;
@@ -358,7 +376,7 @@
         for(const p of sim.pickups){
           if(p.cooldown>0||!canCollect(c,p)||Math.abs(c.y-p.y)>1.2)continue;
           const d=distance(c,p);
-          if(d>13)continue;
+          if(d>13||arena.gates&&((p.x-c.x)*(tx-c.x)+(p.z-c.z)*(tz-c.z))<0)continue;
           const extra=d+Math.hypot(tx-p.x,tz-p.z)-routeLength+.14*d;
           if(extra<allowance){detour=p;allowance=extra;}
         }
@@ -386,11 +404,11 @@
       targetSpeed*=1-.42*clamp((Math.abs(error)-.28)/1.35,0,1);
       const throttle=clamp(.19+(targetSpeed-c.speed)*.43,-.35,1);
       const weapon=botWeapon(c),aimed=sim.cars[c.aimTarget];
-      const fireAt=aimed&&distance(c,aimed)<(Math.abs(aimed.speed)<2?27:13)&&
+      const fireAt=aimed&&distance(c,aimed)<(Math.abs(aimed.speed)<2?27:arena.gates?19:13)&&
         Math.abs(ang(Math.atan2(aimed.x-c.x,aimed.z-c.z)-c.turretYaw))<.15&&
         (sim.owner!==aimed.id||sim.protection<.1);
       return {throttle,steer:clamp(error*1.7,-1,1),mine:weapon===1,oil:weapon===2,
-        jumpPress:hop,jump:hop,fire:!!fireAt,boostUse:c.boostCharges>0&&c.boostTime<=0&&dist>10&&Math.abs(error)<.26,brake:Math.abs(error)>1.3&&c.speed>8};
+        jumpPress:hop,jump:hop,fire:!!fireAt,boostUse:c.boostCharges>0&&c.boostTime<=0&&(arena.gates?attackBoost:dist>10)&&Math.abs(error)<.26,brake:Math.abs(error)>1.3&&c.speed>8};
     }
     // Advance a detached guest truck against the same terrain and chassis physics.
     // Contacts with other trucks, jumps, traps and pickups wait for the host.
@@ -444,13 +462,14 @@
       c.surface=surf(c.x,c.z,c.y);
       const grip=(c.surface==='gravel'? .74:c.surface==='wood'?.91:c.surface==='rubber'?1.09:1);
       const forwardBefore=fwd;
-      const cap=c.boosting?24.3:17.5;
+      const grade=arena.slope?.(c.x,c.z,fx,fz)||0;
+      const cap=(c.boosting?24.3:17.5)-grade*5;
       let driveForce=throttle>=0?throttle*(c.boosting?31:20.8):throttle*(fwd>1?31:12);
       if(fwd<-.6 && throttle>.1)driveForce*=1.33;
       if((fwd>cap&&driveForce>0)||(fwd< -6.5&&driveForce<0))driveForce=0;
       if(fwd>cap-.2 && driveForce>0)driveForce*=clamp((cap-fwd)*3,0,1);
       const drag=(c.grounded?.37:.065)*fwd+.019*fwd*Math.abs(fwd);
-      fwd+=(driveForce*groundBlend-drag)*dt;
+      fwd+=((driveForce-G*grade)*groundBlend-drag)*dt;
       if(brake&&c.grounded)fwd=decay(fwd,0,1.36,dt);
       if(Math.abs(throttle)<.03&&c.grounded)fwd=decay(fwd,0,.37,dt);
       const lateral=(brake?2.45:9.1)*grip*c.grip*groundBlend + .045;

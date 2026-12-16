@@ -5,7 +5,7 @@ require(path.join(dist,'sim.js'));require(path.join(dist,'circuit.js'));
 const arena=GarageCircuit,sim=GarageSim.create(arena),car=sim.cars[0],remote={1:{},2:{},3:{}};
 function cross(gate,direction=1){
   const g=arena.gates[gate];
-  Object.assign(car,{x:g.x-.04*g.dx*direction,z:g.z-.04*g.dz*direction,y:0,yaw:Math.atan2(g.dx,g.dz),
+  Object.assign(car,{x:g.x-.04*g.dx*direction,z:g.z-.04*g.dz*direction,y:g.y,yaw:Math.atan2(g.dx,g.dz),
     vx:12*g.dx*direction,vz:12*g.dz*direction,vy:0});
   sim.step(1/90,{},remote);
 }
@@ -16,12 +16,12 @@ for(let lap=0;lap<3;lap++)for(let gate=1;gate<=arena.gates.length;gate++){
 }
 assert.equal(sim.winner,0);assert.equal(sim.scores[0],3);assert.equal(sim.owner,-1);
 sim.reset();assert(sim.cars.every(c=>c.gatesPassed===0));
-for(let t=0;t<90*160&&sim.winner<0;t++)sim.step(1/90,{});
+for(let t=0;t<90*240&&sim.winner<0;t++)sim.step(1/90,{});
 assert(sim.winner>0);assert.equal(sim.cars[sim.winner].gatesPassed,3*arena.gates.length);
 console.log('PASS ordered gates, wrong direction, three laps, reset and autonomous race in '+sim.time.toFixed(1)+'s.');
 
 const boosts=arena.pickups.filter(p=>p.type==='boost'),cannons=arena.pickups.filter(p=>p.type==='cannon');
-assert.equal(boosts.length,4);assert.equal(cannons.length,4);
+assert.equal(boosts.length,6);assert.equal(cannons.length,6);
 for(const [i,p] of arena.pickups.entries()){
   assert(!arena.railContact(p.x,p.z,p.y,1.3));
   assert.equal(p.y,arena.height(p.x,p.z));
@@ -44,7 +44,7 @@ Object.assign(escaped,{x:0,z:0,gatesPassed:5});
 for(let i=0;i<150;i++)sim.step(1/90,{},remote);
 assert.equal(escaped.gatesPassed,5);
 assert(Math.hypot(escaped.x-lastGate.x,escaped.z-lastGate.z)<5);
-console.log('PASS both rails, eight separated collectibles and checkpoint recovery without lap credit.');
+console.log('PASS both rails, twelve separated collectibles and checkpoint recovery without lap credit.');
 const r=arena.rails[15],span=Math.sqrt(r.squared),nx=-r.side*r.dz/span,nz=r.side*r.dx/span;
 for(const y of [.7,2.4]){
   sim.reset();
@@ -53,3 +53,36 @@ for(const y of [.7,2.4]){
   sim.step(.06,{},remote);
   assert.equal(sim.shots.length,Number(y>r.h),'low pulse stops, raised pulse clears rail');
 }
+
+assert(arena.length>890);
+const summit=arena.line.reduce((a,b)=>a.y>b.y?a:b);
+assert(summit.y>=14);
+assert.equal(arena.height(summit.x,summit.z),summit.y);
+assert.equal(arena.surface(summit.x,summit.z),'rubber');
+const rail=arena.rails[summit.i];
+assert(arena.railContact(rail.x,rail.z,summit.y+.7,.5));
+assert(!arena.railContact(rail.x,rail.z,summit.y+2,.5));
+
+for(const j of arena.jumps){
+  sim.reset();
+  const c=sim.cars[0],dx=Math.sin(j.a),dz=Math.cos(j.a);
+  Object.assign(c,{x:j.x-10*dx,z:j.z-10*dz,yaw:j.a,vx:16*dx,vz:16*dz});
+  let cleared=false;
+  for(let i=0;i<165;i++){
+    sim.step(1/90,{throttle:1},remote);
+    for(const o of arena.obstacles)if(o.barrier&&Math.hypot(c.x-o.x,c.z-o.z)<.5){
+      assert(!c.grounded&&c.y>o.h);
+      cleared=true;
+    }
+  }
+  assert(cleared&&c.grounded,'clear the tyres and land without a manual jump');
+  assert(!sim.events.some(e=>e.type==='hit'&&e.car===0));
+}
+sim.reset();
+const victim=sim.cars[1];
+sim.shots.push({id:1,owner:0,target:1,x:victim.x,z:victim.z-1,y:.8,yaw:0,pitch:0,life:1});
+sim.step(1/90,{},remote);
+assert.equal(victim.skid,1.55);
+assert.equal(victim.grip,.19);
+assert.equal(sim.cars[0].skid,0);
+console.log('PASS elevated rails, unassisted jumps over tyres and circuit skid.');

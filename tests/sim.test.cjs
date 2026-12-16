@@ -194,7 +194,7 @@ for(const guard of [true,false]){
   advance(race,50);assert.equal(race.shots.length,0);
   assert.equal(race.events.filter(e=>e.type==='fire').length,1);
   assert.ok(race.events.some(e=>e.type==='shotHit'&&e.car===carrier.id&&e.from===gun.id&&e.flagResult===(guard?'guarded':'dropped')));
-  assert.equal(race.owner,guard?carrier.id:-1);assert.ok(carrier.z>.35,'the orb nudged the victim');
+  assert.equal(race.owner,guard?carrier.id:-1);assert.ok(carrier.skid>1 && carrier.grip===.19 && Math.abs(carrier.yawV)>1,'oil skid on impact');
 }
 const lock=crossingFixture(),[gun,near,far]=lock.cars;
 equipCannon(lock,gun);park(gun,-5,2);park(near,2,2);park(far,-5,12);
