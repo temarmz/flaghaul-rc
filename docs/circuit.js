@@ -45,10 +45,6 @@
     p.width=6.9-.95*Math.exp(-((p.i-75)**2)/110)+.6*Math.cos(p.i*2*Math.PI/n);
   }
   for(const p of line)p.grade=(line[(p.i+1)%n].y-line[(p.i+n-1)%n].y)/(2*length/n);
-  function slope(x,z,dx,dz){
-    const p=nearest(x,z);
-    return p.grade*(p.dx*dx+p.dz*dz);
-  }
   const gateStride=5,gates=line.filter(p=>p.i%gateStride===0);
   function offset(p,side,ahead=0){return {y:(p.y||0)+.02,x:p.x+p.dz*side+p.dx*ahead,z:p.z-p.dx*side+p.dz*ahead};}
   const grid=Array.from({length:4},(_,i)=>({...offset(line[0],i%2?2:-2,-2.5-Math.floor(i/2)*4),yaw:Math.atan2(line[0].dx,line[0].dz)}));
@@ -112,7 +108,7 @@
         strips.get(key).push(p);
       }
   }
-  function roadAt(x,z,material){
+  function roadAt(x,z,field,dx,dz){
     for(const p of strips.get(cellKey(Math.floor(x/10),Math.floor(z/10)))||empty){
       const a=(x-p.x)*p.dx+(z-p.z)*p.dz;
       if(a<0)continue;
@@ -121,10 +117,14 @@
       const t=a/(a+b),w=p.width+(q.width-p.width)*t;
       const side=Math.abs((x-p.x)*p.dz-(z-p.z)*p.dx);
       if(side>w+1.55)continue;
-      return material?(side<w?'rubber':'gravel'):p.y+(q.y-p.y)*t;
+      // Blend the road tangents across the strip so the camera never steps
+      // between discrete grades, even when driving off the centre line.
+      if(field==='grade')return (b*p.grade*(p.dx*dx+p.dz*dz)+a*q.grade*(q.dx*dx+q.dz*dz))/(a+b);
+      return field==='surface'?(side<w?'rubber':'gravel'):p.y+(q.y-p.y)*t;
     }
-    return material?'gravel':0;
+    return field==='surface'?'gravel':0;
   }
+  function slope(x,z,dx,dz){return roadAt(x,z,'grade',dx,dz);}
   function rampHeight(x,z){
     for(const j of jumps){
       const dx=x-j.x,dz=z-j.z;
@@ -134,8 +134,8 @@
     }
     return 0;
   }
-  function height(x,z){return rampHeight(x,z)||roadAt(x,z,false);}
-  function surface(x,z){return rampHeight(x,z)>.003?'wood':roadAt(x,z,true);}
+  function height(x,z){return rampHeight(x,z)||roadAt(x,z,'height');}
+  function surface(x,z){return rampHeight(x,z)>.003?'wood':roadAt(x,z,'surface');}
   const pickups=[4,26,48,69,91,113,135,159,179,201,218,244].map((i,id)=>{
     const p=offset(line[i],(id%3-1)*2.1);
     return {...p,id,type:id%2?'cannon':'boost',y:height(p.x,p.z)};

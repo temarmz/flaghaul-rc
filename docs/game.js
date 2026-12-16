@@ -48,7 +48,7 @@ const choices=[['#b74529','Кирпичный'],['#288d97','Бирюзовый']
 const pilotNames=['Ведущий','Искра','Бур','Шмель'];
 const store={get(k,d){try{return localStorage.getItem('garage-ctf.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('garage-ctf.'+k,v)}catch{}}};
 let livery=Math.max(0,Math.min(3,Number(store.get('color','0'))||0)), muted=store.get('mute','0')==='1', far=store.get('camera','0')==='1';
-let fleet=null,mode='menu',pausedFrom='',dialogContext='',loading=false,renderer,scene,cam,sim,visuals=[],flag,stageBuilt=false,visualClock=0,last=0,cd=0,cdLast=-1,calloutUntil=0,activeInput={},playerColors=[],camYaw=0,camFloor=0,fxBag,skids,clockUI=0,perfSlow=0,reduceGuestShadows=false,drawShadow=0;
+let fleet=null,mode='menu',pausedFrom='',dialogContext='',loading=false,renderer,scene,cam,sim,visuals=[],flag,stageBuilt=false,visualClock=0,last=0,cd=0,cdLast=-1,calloutUntil=0,activeInput={},playerColors=[],camYaw=0,camFloor=0,camGrade=0,fxBag,skids,clockUI=0,perfSlow=0,reduceGuestShadows=false,drawShadow=0;
 const presses=new Set();
 const actions={Space:'jump',ShiftLeft:'boostUse',ShiftRight:'boostUse',KeyF:'fire',KeyQ:'mine',KeyE:'oil'};
 const keys=new Set(), touch=new Set(), modal=$('#modal'), map=$('#map'), mctx=map.getContext('2d');let radarFloor,trapVisual,powerVisual,lobby,round=0,netClock=0,lastNet=-1,netEvents=[],easeCars=[],netRecover=false,remoteRecover={},roundStamp=0;
@@ -266,7 +266,8 @@ function chase(dt,snap=false){
  clearCameraBoom(c,pivot,eye);
  cam.position.copy(eye);
  const grade=GarageArena.slope?.(c.x,c.z,dx,dz)||0;
- cam.lookAt(point('aim').set(c.x+dx*2.15-dz*.25,camFloor+.75+grade*4,c.z+dz*2.15+dx*.25));
+ camGrade=lerp(camGrade,grade,snap?1:smooth(8,dt));
+ cam.lookAt(point('aim').set(c.x+dx*2.15-dz*.25,camFloor+.75+camGrade*4,c.z+dz*2.15+dx*.25));
 }
 const radarXY=c=>[(GarageArena.bounds.x-c.x)/(2*GarageArena.bounds.x)*232,(GarageArena.bounds.z-c.z)/(2*GarageArena.bounds.z)*178];
 function makeRadarFloor(){
