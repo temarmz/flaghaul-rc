@@ -86,3 +86,30 @@ assert.equal(victim.skid,1.55);
 assert.equal(victim.grip,.19);
 assert.equal(sim.cars[0].skid,0);
 console.log('PASS elevated rails, unassisted jumps over tyres and circuit skid.');
+
+// Downhill spring damping must preserve tyre contact with and without turbo.
+// The separate jump test above guards against gluing the wheels to the road.
+for(const [start,end] of [[40,63],[81,99],[120,136],[188,214],[241,256]]){
+  for(const turbo of [false,true]){
+    sim.reset();
+    const c=sim.cars[0],p=arena.line[start];
+    Object.assign(c,{x:p.x,z:p.z,y:p.y,vx:p.dx*16,vz:p.dz*16,yaw:Math.atan2(p.dx,p.dz),
+      gatesPassed:Math.floor(start/5)});
+    let samples=0;
+    for(let i=0;i<600;i++){
+      const here=arena.nearest(c.x,c.z);
+      if(here.i>=end)break;
+      const aim=arena.line[(here.i+3)%arena.line.length];
+      const err=Math.atan2(aim.x-c.x,aim.z-c.z)-c.yaw;
+      sim.step(1/90,{throttle:1,steer:Math.atan2(Math.sin(err),Math.cos(err))*2.2,boostUse:turbo&&i===60},remote);
+      if(here.grade>=-.05)continue;
+      samples++;
+      assert(c.grounded&&c.speed>15,'downhill traction at '+here.i);
+      assert(Math.abs(c.y-arena.height(c.x,c.z))<.1,'chassis follows road at '+here.i);
+    }
+    assert(samples>90&&arena.nearest(c.x,c.z).i>=end);
+    assert.equal(sim.events.some(e=>e.type==='boost'&&e.car===0),turbo);
+    assert(!sim.events.some(e=>e.type==='hit'&&e.car===0));
+  }
+}
+console.log('PASS five descents at normal and boosted speed.');

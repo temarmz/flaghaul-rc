@@ -52,6 +52,9 @@
     const tail=batch('Pulse shot trails',trailShape,new T.MeshBasicMaterial({
       color:0xb06aff,transparent:true,opacity:.75,depthWrite:false,toneMapped:false
     }),32);
+    const jets=batch('Turbo trails',trailShape,new T.MeshBasicMaterial({
+      color:0x39ffdf,transparent:true,opacity:.84,depthWrite:false,toneMapped:false
+    }),8);
     const p=new T.Vector3(),scale=new T.Vector3(),q=new T.Quaternion(),e=new T.Euler(),matrix=new T.Matrix4();
     function place(mesh,x,y,z,yaw,pitch,roll,sx,sy,sz,color){
       q.setFromEuler(e.set(pitch,yaw,roll,'YXZ'));
@@ -60,7 +63,7 @@
       if(color)mesh.setColorAt(mesh.count,color);
       mesh.count++;
     }
-    function update(pickups,shots,time) {
+    function update(pickups,shots,time,cars=[]) {
       for(const mesh of batches)mesh.count=0;
       for(const item of pickups){
         if(item.cooldown>0)continue;
@@ -76,10 +79,18 @@
           place(hoops,item.x,y,item.z,phase,-.78,-.26,1,1,1,color);
         }
       }
+      for(const c of cars)if(c.boosting){
+        const length=1.65+.22*Math.sin(time*28+c.id);
+        const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),back=1.3+length/2;
+        const d=back*Math.cos(c.pitch),y=c.y+.67-back*Math.sin(c.pitch);
+        for(const side of [-.48,.48]){
+          place(jets,c.x-sn*d+cs*side,y,c.z-cs*d-sn*side,c.yaw,-c.pitch,0,.15,.13,length);
+        }
+      }
       for(const s of shots){
         const cp=Math.cos(s.pitch),dx=Math.sin(s.yaw)*cp,dy=Math.sin(s.pitch),dz=Math.cos(s.yaw)*cp;
         place(bolt,s.x,s.y,s.z,s.yaw,-s.pitch,0,.19,.19,.30);
-        place(tail,s.x-.67*dx,s.y-.67*dy,s.z-.67*dz,s.yaw,-s.pitch,0,.16,.16,1.03);
+        place(tail,s.x-1.15*dx,s.y-1.15*dy,s.z-1.15*dz,s.yaw,-s.pitch,0,.22,.22,2.2);
       }
       for(const mesh of batches){
         mesh.visible=mesh.count>0;

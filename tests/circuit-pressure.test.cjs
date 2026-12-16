@@ -25,7 +25,9 @@ for(const lane of [-3,0,3]){
 // Drive via inputs only. Vary lateral position, ramp choice and retaliation.
 function run(style,advanced){
   const sim=GarageSim.create(track),car=sim.cars[0];
-  const stats={shots:0,hits:0,bumps:0,traps:0};
+  const ace={pickups:0,boosts:0,shots:0,hits:0,traps:0,maxDeficit:0};
+  const stats={shots:0,hits:0,bumps:0,traps:0,ace};
+  const launched=new Set();
   for(let tick=0;tick<90*240&&sim.winner<0;tick++){
     const p=track.nearest(car.x,car.z),q=track.line[(p.i+3)%track.line.length];
     let lane=style%3-1;
@@ -55,13 +57,23 @@ function run(style,advanced){
       steer:Math.max(-1,Math.min(1,error*(advanced?2+style*.06:2.2))),boostUse:Math.abs(error)<.19,
       fire:style>=3&&gap<14&&tick%30===0,mine:style>=3&&gap<9,oil:style>=3&&gap<9&&car.mineCd<5
     });
+    ace.maxDeficit=Math.max(ace.maxDeficit,(sim.scores[0]-sim.scores[3])*track.length);
     for(const e of sim.events.splice(0)){
+      if(e.type==='boost'&&e.car>0)launched.add(e.car);
+      if(e.car===3){
+        if(e.type==='pickup'&&e.item==='cannon')ace.pickups++;
+        if(e.type==='boost')ace.boosts++;
+        if(e.type==='fire'&&e.from===0)ace.shots++;
+        if(e.type==='mine'||e.type==='oil')ace.traps++;
+      }
+      if(e.type==='shotHit'&&e.car===0&&e.from===3)ace.hits++;
       if(e.type==='fire'&&e.from===0)stats.shots++;
       if(e.type==='shotHit'&&e.car===0)stats.hits++;
       if(e.type==='hit'&&e.from>=0&&(e.from===0||e.car===0))stats.bumps++;
       if(e.type.startsWith('trap')&&e.car===0)stats.traps++;
     }
   }
+  assert.equal(launched.size,3,'every rival uses turbo');
   assert.notEqual(sim.winner,-1);
   return {...stats,winner:sim.winner};
 }
@@ -73,5 +85,10 @@ assert(races.filter(r=>r.shots>0).length>=4,'bots challenge different player lin
 assert(total('hits')>=6&&total('bumps')>=10&&total('traps')>=5,'shots, body contact and traps all matter');
 if(process.env.CIRCUIT_BALANCE==='1'){
   const advanced=Array.from({length:10},(_,i)=>run(i+3,true));
+  const attacks=advanced.map(r=>r.ace);
+  console.table(attacks);
+  assert(attacks.filter(a=>a.pickups>=4&&a.boosts>=4&&a.shots>=3&&a.hits>=1&&a.traps>=3).length>=8,
+    'Shmel should contest pickups and use the full set of abilities against a fast driver');
+  assert(attacks.reduce((sum,a)=>sum+a.maxDeficit,0)/attacks.length<80,'Shmel stays in contention');
   console.log('Pickup and evasion wins',advanced.filter(r=>r.winner===0).length,'/ 10');
 }
