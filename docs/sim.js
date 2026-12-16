@@ -4,6 +4,18 @@
   const H = 1 / 90, G = 27.5, GOAL = 60, GUARD = 2, TAU = Math.PI * 2;
   const RULES = Object.freeze({goal:GOAL, protection:GUARD, mineCd:8, oilCd:11, mineLife:19, oilLife:13, boostDuration:1.15, maxBoost:3, boostRespawn:8, cannonRespawn:12, repick:1.15});
   const RACE = {catchUpDistance:12, maxExtraBoost:1.8};
+  // Level road without boost: governor (m/s), motor force per unit mass, steering/grip ratio.
+  const models = [
+    {name:'Корсар',role:'Универсал',speed:17.5,drive:20.8,turn:1},
+    {name:'Прибой',role:'Слалом',speed:17.4,drive:19.8,turn:1.15},
+    {name:'Бархан',role:'Скорость',speed:17.95,drive:18.2,turn:.92},
+    {name:'Егерь',role:'Разгон',speed:17.2,drive:24.6,turn:.95}
+  ].map(Object.freeze);
+  function lineup(first,guests={}){
+    const ids=[first,guests[1],guests[2],guests[3]];
+    const free=models.map((_,i)=>i).filter(i=>!ids.includes(i));
+    return ids.map(i=>i??free.shift());
+  }
   const LX = [.82, -.82, .82, -.82], LZ = [.80, .80, -.82, -.82], R = .43, CAB_HEIGHT = 1.65;
   const HOME = [[0,-11],[-11,-3],[11,4],[-6,13]];
   const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
@@ -38,7 +50,8 @@
         evadeDir:1,evadePhase:id*1.72,aiJump:0,aiDelay:arena.gates ? .025+(3-id)*.02 : .32+id*.20,reverseFor:0,
         stuckTime:0,grip:1,recoveryDelay:0,airImpact:0,surface:"concrete",route:null,escapeAfter:0};
     }
-    function reset(){
+    function reset(ids=sim.models||lineup(0)){
+      sim.models=ids.slice();
       sim.owner=-1; sim.hold=sim.protection=sim.time=0; sim.winner=-1;
       sim.cars.splice(0,sim.cars.length,...HOME.map((_,i)=>makeCar(i)));
       sim.events.length=0; sim.hazards.length=0;sim.shots.length=0;sim.scores.fill(0);
@@ -480,7 +493,7 @@
       }
       if(crossings.length){
         const waypoint=crossingWaypoint(c,detour||(owner===id?null:(owner<0?sim.flag:sim.cars[owner])));
-        if(waypoint){tx=waypoint.x;tz=waypoint.z;hop=false;}
+        if(waypoint){tx=waypoint.x;tz=waypoint.z;targetSpeed=7.2;hop=false;}
       }
       let dx=tx-c.x,dz=tz-c.z; dist=Math.hypot(dx,dz)||.001;dx/=dist;dz/=dist;
       // Local steering around solid props; ramps remain intentional driveable routes.
@@ -504,7 +517,7 @@
         (arena.gates?circuitShot(c,aimed):
           distance(c,aimed)<(Math.abs(aimed.speed)<2?27:13)&&(sim.owner!==aimed.id||sim.protection<.1));
       return {throttle,steer:clamp(error*(arena.gates?2.45:1.7),-1,1),mine:weapon===1,oil:weapon===2,
-        jumpPress:hop,jump:hop,fire:!!fireAt,boostUse:c.boostCharges>0&&c.boostTime<=0&&(arena.gates?attackBoost:dist>10)&&Math.abs(error)<(arena.gates ? .42 : .26),brake:Math.abs(error)>1.3&&c.speed>8};
+        jumpPress:hop,jump:hop,fire:!!fireAt,boostUse:c.boostCharges>0&&c.boostTime<=0&&(arena.gates?attackBoost:!c.route&&dist>10)&&Math.abs(error)<(arena.gates ? .42 : .26),brake:Math.abs(error)>1.3&&c.speed>8};
     }
     // Advance a detached guest truck against the same terrain and chassis physics.
     // Contacts with other trucks, jumps, traps and pickups wait for the host.
@@ -516,11 +529,12 @@
       } finally {previewing=false;}
     }
     function drive(c,input,dt){
+      const model=models[sim.models[c.id]];
       const ps=c.pitch,rs=c.roll,theta=c.yaw,cs=Math.cos(theta),sn=Math.sin(theta);
       const fx=sn,fz=cs,lx=cs,lz=-sn;
       const steer=clamp(Number(input.steer)||0,-1,1), throttle=clamp(Number(input.throttle)||0,-1,1);
       const brake=!!input.brake;
-      c.steer=decay(c.steer,steer,10.5,dt);
+      c.steer=decay(c.steer,steer,10.5*model.turn,dt);
       c.jumpDelay=Math.max(0,c.jumpDelay-dt);c.aiJump=Math.max(0,c.aiJump-dt);
       c.impactDelay=Math.max(0,c.impactDelay-dt);c.recoveryDelay=Math.max(0,c.recoveryDelay-dt);
       c.mineCd=Math.max(0,c.mineCd-dt);c.oilCd=Math.max(0,c.oilCd-dt);
@@ -563,8 +577,8 @@
       const forwardBefore=fwd;
       const grade=arena.slope?.(c.x,c.z,fx,fz)||0;
       const pursuit=pursuitPower(c);
-      const cap=(c.boosting?24.3:17.5+pursuit)-grade*5;
-      let driveForce=throttle>=0?throttle*(c.boosting?31:20.8+pursuit*1.6):throttle*(fwd>1?31:12);
+      const cap=(c.boosting?24.3:model.speed+pursuit)-grade*5;
+      let driveForce=throttle>=0?throttle*(c.boosting?31:model.drive+pursuit*1.6):throttle*(fwd>1?31:12);
       if(fwd<-.6 && throttle>.1)driveForce*=1.33;
       if((fwd>cap&&driveForce>0)||(fwd< -6.5&&driveForce<0))driveForce=0;
       if(fwd>cap-.2 && driveForce>0)driveForce*=clamp((cap-fwd)*3,0,1);
@@ -572,10 +586,10 @@
       fwd+=((driveForce-G*grade)*groundBlend-drag)*dt;
       if(brake&&c.grounded)fwd=decay(fwd,0,1.36,dt);
       if(Math.abs(throttle)<.03&&c.grounded)fwd=decay(fwd,0,.37,dt);
-      const lateral=(brake?2.45:9.1)*grip*c.grip*groundBlend + .045;
+      const lateral=(brake?2.45:9.1*model.turn)*grip*c.grip*groundBlend + .045;
       side=decay(side,0,lateral,dt);
       c.vx=fx*fwd+lx*side;c.vz=fz*fwd+lz*side;
-      const steerResponse=(1.03+1.43/(1+Math.abs(fwd)*.085)) * (brake?1.38:1);
+      const steerResponse=model.turn*(1.03+1.43/(1+Math.abs(fwd)*.085)) * (brake?1.38:1);
       const desiredYaw=c.steer*steerResponse*clamp(fwd/3.5,-1,1)*grip*(c.skid>0?.3:1)+(c.skid>0?c.skidDir*1.9*clamp(c.skid/.55,0,1):0);
       c.yawV=decay(c.yawV,desiredYaw,dt>0?(c.grounded?6.0:1.55):0,dt);
       c.yaw=ang(c.yaw+c.yawV*dt);
@@ -785,5 +799,5 @@
     }
     return reset();
   }
-  root.GarageSim={create,rules:RULES};
+  root.GarageSim={create,rules:RULES,models:Object.freeze(models),lineup};
 })(typeof globalThis!=="undefined"?globalThis:window);

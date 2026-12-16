@@ -312,8 +312,9 @@ assert.deepEqual(trappedAt,[],'both trucks can drive away after being pushed aga
 console.log('PASS: side impacts at both low approaches leave the exit clear');
 // End-to-end balance: a 12 Hz "keyboard" driver sees only truck positions, makes
 // digital steering/throttle decisions, and never writes to the simulation state.
-function driveMatch(config){
+function driveMatch(config,model=0){
   const sim=GarageSim.create(GarageArena);
+  sim.reset(GarageSim.lineup(model));
   const clip=(v,l,h)=>Math.max(l,Math.min(v,h));
   const [rx,rz,dir,top]=config||[];
   let inp={},headingTarget=null,steals=0,peakHold=0,firstWonBy=-1;
@@ -361,11 +362,13 @@ assert.equal(playerMatch.winner,0,'ordinary keyboard driving can rack up a winni
 assert.ok(playerMatch.steals>=1,'this route wins despite a real contest');
 console.log('PASS: input-only garage matches',{idleMatch,playerMatch});
 if(process.env.GARAGE_BALANCE==='1'){
-  let wins=0;
-  for(const d of [1,-1])for(const shape of routeShapes)for(const top of [14.5,17]){
-    const cfg=[...shape,d,top],res=driveMatch(cfg);
-    console.log('route',JSON.stringify(cfg),JSON.stringify(res));if(res.winner===0)wins++;
+  for(const [model,{name}] of GarageSim.models.entries()){
+    let wins=0;
+    for(const d of [1,-1])for(const shape of routeShapes)for(const top of [14.5,17]){
+      const res=driveMatch([...shape,d,top],model);
+      if(res.winner===0)wins++;
+    }
+    console.log(name,wins,'player wins in 12 configurations (230 s match budget).');
+    assert.ok(wins>=5,'different plausible driving lines should lead to wins');
   }
-  assert.ok(wins>=5,'different plausible driving lines should lead to wins');
-  console.log('Full route sweep:',wins,'player wins in 12 configurations (230 s match budget).');
 }

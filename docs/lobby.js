@@ -3,7 +3,7 @@
 const q=s=>document.querySelector(s),button=(id,t)=>'<button type="button" class="minor" id="'+id+'">'+t+'</button>';
 function create(ui){let net=null,info={},channel='code',opened=false;
 function close(){opened=false;const old=net;net=null;info={};if(old)old.close()}
-function entry(){if(net)return net;let conn=GarageNet.create({onState(s){if(conn!==net)return;info=s;paint();ui.change?.(s)},onSnapshot(pkt){if(conn===net)ui.snapshot(pkt)},onClose(msg){if(conn!==net)return;if(ui.isRace())ui.lost(msg);else status(msg)}});net=conn;return conn}
+function entry(){if(net)return net;let conn=GarageNet.create({model:ui.model,onState(s){if(conn!==net)return;info=s;paint();ui.change?.(s)},onSnapshot(pkt){if(conn===net)ui.snapshot(pkt)},onClose(msg){if(conn!==net)return;if(ui.isRace())ui.lost(msg);else status(msg)}});net=conn;return conn}
 function status(s){if(opened&&q('#network-status'))q('#network-status').textContent=s||''}
 function paint(){if(!opened||!q('#network-host-start')||!net)return;const host=net.role==='host',guest=net.role==='guest',ready=host&&net.status!=='connecting';q('#network-host-start').hidden=!ready;
  q('#net-room-output').textContent=(ready||guest&&net.slot>0)&&net.room?net.room:'';q('#net-count').textContent=net.count?'Пилоты: '+net.count+' / 4':'';

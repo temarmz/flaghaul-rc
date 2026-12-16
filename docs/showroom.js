@@ -2,16 +2,28 @@
 window.GarageShowroom={
   create(choices,initial,choose){
     const $=selector=>document.querySelector(selector);
-    const names=['Корсар','Прибой','Бархан','Егерь'];
+    const models=GarageSim.models;
     const canvas=$('#preview'),strip=$('#colors');
     let index=initial,yaw=-.86,render=null,drag=null;
     function select(i){
       index=i;
       const number=String(i+1).padStart(2,'0');
-      $('#truck-name').textContent=names[i];
+      $('#truck-name').textContent=models[i].name;
       $('#race-number').textContent=number;
       $('#truck-id').textContent='RC–'+number;
-      $('#finish-name').textContent=choices[i][1];
+      const {role,speed,drive,turn}=models[i];
+      $('#finish-name').textContent=role;
+      // Compare with a fixed range for each stat. Values come from the physics profile.
+      const stats=[
+        [speed,15,18.3,(speed*3.6).toFixed(1).replace('.',',')+' км/ч'],
+        [drive,12,25,drive.toFixed(1).replace('.',',')+' м/с²'],
+        [turn,0,1.25,Math.round(turn*80)+' / 100']
+      ];
+      document.querySelectorAll('.specs>div').forEach((row,k)=>{
+        const [value,min,max,label]=stats[k];
+        row.style.setProperty('--level',Math.min(100,Math.max(0,100*(value-min)/(max-min)))+'%');
+        row.querySelector('b').textContent=label;
+      });
       $('#car-step').style.setProperty('--paint',choices[i][0]);
       Array.from(strip.children).forEach((el,k)=>el.setAttribute('aria-pressed',String(k===i)));
       if(render)render();
@@ -20,8 +32,8 @@ window.GarageShowroom={
       const tile=document.createElement('button');
       tile.className='swatch';
       tile.style.setProperty('--swatch',color);
-      tile.setAttribute('aria-label',names[i]+', '+finish);
-      tile.innerHTML='<canvas width="244" height="152" aria-hidden="true"></canvas><span>'+names[i]+'</span>';
+      tile.setAttribute('aria-label',models[i].name+', '+finish);
+      tile.innerHTML='<canvas width="244" height="152" aria-hidden="true"></canvas><span>'+models[i].name+'</span>';
       tile.onclick=()=>{select(i);choose(i);};
       strip.append(tile);
     });

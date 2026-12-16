@@ -52,7 +52,7 @@ function startLights(remaining){
 const choices=[['#b74529','Кирпичный'],['#288d97','Бирюзовый'],['#e1bd60','Песочный'],['#708b57','Оливковый']];
 const pilotNames=['Ведущий','Искра','Бур','Шмель'];
 const store={get(k,d){try{return localStorage.getItem('garage-ctf.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('garage-ctf.'+k,v)}catch{}}};
-let livery=Math.max(0,Math.min(3,Number(store.get('color','0'))||0)), muted=store.get('mute','0')==='1', far=store.get('camera','0')==='1';
+let livery=Math.max(0,Math.min(3,Math.trunc(Number(store.get('color','0'))||0))), muted=store.get('mute','0')==='1', far=store.get('camera','0')==='1';
 let fleet=null,mode='menu',pausedFrom='',dialogContext='',loading=false,renderer,scene,cam,sim,visuals=[],flag,stageBuilt=false,visualClock=0,last=0,cd=0,cdLast=-1,calloutUntil=0,activeInput={},playerColors=[],camYaw=0,camFloor=0,camGrade=0,fxBag,skids,clockUI=0,perfSlow=0,reduceGuestShadows=false,drawShadow=0;
 const presses=new Set();
 const actions={Space:'jump',ShiftLeft:'boostUse',ShiftRight:'boostUse',KeyF:'fire',KeyQ:'mine',KeyE:'oil'};
@@ -222,13 +222,24 @@ function graphicsLost(event){
    [['Перезагрузить',()=>location.reload(),true]]);
 }
 function resize(){if(!stageBuilt)return;renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/Math.max(1,innerHeight);cam.fov=cam.aspect<.86?66:54;cam.updateProjectionMatrix();fxBag.resize()}
-function makeCars(paint=livery){if(!fleet){fleet=choices.map(([color],i)=>{const v=GarageTrucks.create(THREE,color,i);scene.add(v.group);return v})}const ids=[paint,...[0,1,2,3].filter(i=>i!==paint)];playerColors=ids.map(i=>choices[i][0]);visuals=ids.map(i=>fleet[i]);
+function makeCars(ids=GarageSim.lineup(livery,lobby?.net?.models)){
+ // A guest may pick the same model as the host. Share geometry, never moving parts.
+ if(!fleet)fleet=choices.map(()=>[]);
+ for(const v of visuals)scene.remove(v.group);
+ const used=[0,0,0,0];
+ playerColors=ids.map(i=>choices[i][0]);
+ visuals=ids.map(i=>{
+   const v=fleet[i][used[i]++]??=GarageTrucks.create(THREE,choices[i][0],i);
+   scene.add(v.group);
+   return v;
+ });
+ sim.reset(ids);
  if(!updateWheelContacts)updateWheelContacts=makeWheelContacts(THREE);
  for(const v of visuals)v.hitRemaining=0;
  fxBag.reset();$('#callout').className='';
  recentHits=[];hitSequence=0;lastSeenHit=0;joinedAt=-1;
 }
-function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();sim.reset();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
+function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
 function updateModel(dt){trackView.environment.userData.animate?.(visualClock);
  const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);const guest=lobby?.net?.role==='guest';
  if(guest)easeCars=guestMotion.frame(sim,me(),activeInput,performance.now(),dt);
@@ -607,7 +618,7 @@ function sendWorld(){
  });
  const hazards=sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),y:q(h.y),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)}));
  const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
- n.broadcast({kind:'race6',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,owner:sim.owner,winner:sim.winner,
+ n.broadcast({kind:'race6',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,models:sim.models,owner:sim.owner,winner:sim.winner,
    scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
    pickupTimers:sim.pickups.map(p=>q(p.cooldown)),pickupSlots:sim.pickups.map(p=>p.slot||0),events:outboundEvents()});
  netClock=0;
@@ -617,7 +628,7 @@ function validWorld(p){
  const GarageArena=arenas[p.level];
  const point=v=>v&&num(v.x,-GarageArena.bounds.x-4,GarageArena.bounds.x+4)&&num(v.z,-GarageArena.bounds.z-4,GarageArena.bounds.z+4)&&num(v.y,-10,100);
  return p&&p.kind==='race6'&&Array.isArray(p.passed)&&p.passed.length===4&&p.passed.every(n=>Number.isInteger(n)&&num(n,0,(GarageArena.gates?.length||0)*3))&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
-   &&num(p.cd,0,introLength)&&num(p.t,0,1e8)&&Number.isInteger(p.paint)&&num(p.paint,0,3)&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
+   &&num(p.cd,0,introLength)&&num(p.t,0,1e8)&&Array.isArray(p.models)&&p.models.length===4&&p.models.every(i=>Number.isInteger(i)&&num(i,0,3))&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
    &&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))
    &&Array.isArray(p.cars)&&p.cars.length===4&&p.cars.every((c,i)=>c&&c.id===i&&carFields.every(k=>num(c[k],-1e5,1e5))
      &&Array.isArray(c.wheelY)&&c.wheelY.length===4&&c.wheelY.every(n=>num(n,-2,4))&&typeof c.grounded==='boolean'
@@ -632,7 +643,7 @@ function validWorld(p){
    &&Array.isArray(p.events)&&p.events.length<=55;
 }
 function receiveWorld(p){if(dialogContext==='graphics-lost'||lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
-try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.paint);sim.reset();skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{
+try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.models);skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{
   v.cooldown=p.pickupTimers[i];
   if(v.spots){v.slot=p.pickupSlots[i];Object.assign(v,v.spots[v.slot]);}
 });for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.gatesPassed=p.passed[i];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
@@ -687,7 +698,7 @@ for(const button of document.querySelectorAll('[data-input]')){
  button.oncontextmenu=e=>e.preventDefault();
 }
 function warmRoom(){if(stageBuilt||mode!=='menu')return;try{buildStage();makeCars();updateModel(0);chase(1,true);renderer.shadowMap.needsUpdate=true;renderer.render(scene,cam)}catch(e){home();panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Открой игру в браузере с включённым WebGL.</p>',[['В гараж',closePanel,true]])}}
-lobby=GarageLobby.create({panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){if(dialogContext==='graphics-lost')return;home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['В сетевую мастерскую',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
+lobby=GarageLobby.create({model:()=>livery,panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){if(dialogContext==='graphics-lost')return;home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['В сетевую мастерскую',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
 document.addEventListener('pointerdown',()=>{if(dialogContext==='network')A.init()});document.addEventListener('keydown',e=>{if(dialogContext==='network'&&e.key==='Enter')A.init()});
 $('#online').onclick=()=>{A.init();lobby.open()};modeTo('menu');requestAnimationFrame(frame);const invitation=new URLSearchParams(location.hash.slice(1)).get('room');if(invitation){lobby.open(invitation.slice(0,80))}
 })();

@@ -408,6 +408,84 @@
       lamps.box(s*.526,.924,1.278,.145,.034,.019,0xeeae53);
     }
     m.box(0,.791,1.246,1.33,.092,.093,steel);w.box(0,.845,1.250,1.34,.031,.103,charcoal);
+    // Body kits are batched into the shell, so the showroom and the track
+    // use exactly the same geometry. Leave the cab centre clear for equipment.
+    const ivory=0xffefca, ink=0x202727, amber=0xe46c24;
+    function stripe(x,width,col){
+      p.box(x,1.64,.1,width,.008,.61,col);
+      p.box(x,1.122,.946,width,.009,.54,col,.18);
+    }
+    function spot(x,y,z,r){
+      w.rod([x,y,z-.076],[x,y,z],r,ink,16);
+      m.rod([x,y,z],[x,y,z+.016],r*.93,metal,16);
+      lamps.rod([x,y,z+.016],[x,y,z+.021],r*.79,0xffdb82,16);
+    }
+    if(id===0){
+      // Classic rally pickup, twin cream stripes, polished roll hoop.
+      for(const s of [-1,1]){
+        stripe(s*.139,.164,ivory);
+        m.rod([s*.555,1.12,-.36],[s*.49,1.56,-.36],.038,metal,10);
+        m.rod([s*.49,1.54,-.36],[s*.58,1.13,-1.03],.031,metal,10);
+        m.rod([s*.49,1.56,-.36],[s*.41,1.61,-.36],.038,metal,10);
+        spot(s*.168,.95,1.364,.114);
+        p.box(s*.145,1.094,-1.248,.166,.052,.015,ivory);
+      }
+      m.rod([-.414,1.61,-.36],[.414,1.61,-.36],.038,metal,10);
+    }else if(id===1){
+      // Two-tone fastback with a louvred hatch and a ducktail.
+      p.box(0,1.636,.1,1.09,.035,.67,ivory);
+      p.box(0,1.37,-.7,1.08,.044,1.06,ink,-.486);
+      for(let j=0;j<6;j++)w.box(0,1.566-j*.067,-.4-j*.13,1.015,.035,.106,0x41494b,-.23);
+      for(const s of [-1,1]){
+        const a=[s*.54,1.644,-.22],b=[s*.55,1.143,-1.19],c=[s*.63,1.143,-.29];
+        p.face(a,b,c,[s,0,0],base);
+        p.face(a,[s*.52,1.61,-.207],c,[s,0,0],edge);
+        p.rod(a,b,.032,ivory,8);
+        p.rod(c,b,.025,base,8);
+        p.box(s*.695,1.01,.197,.012,.097,.76,ivory);
+        p.box(s*.683,.805,.045,.052,.06,.75,base);
+      }
+      p.box(0,1.172,-1.185,1.32,.052,.124,ivory,.23);
+      w.box(0,.723,1.27,1.45,.052,.22,ink);
+    }else if(id===2){
+      // Desert sprint truck, vented bonnet, tonneau and high rear wing.
+      stripe(0,.39,ink);
+      w.box(0,1.158,.897,.409,.081,.303,ink,.18);
+      for(let i=0;i<4;i++)m.box(0,1.219-.012*i,.794+i*.066,.326,.012,.026,steel,.17);
+      w.box(0,1.134,-.758,1.224,.035,.891,ink);
+      for(const s of [-1,1]){
+        stripe(s*.251,.036,ink);
+        m.rod([s*.422,1.127,-.86],[s*.422,1.466,-1.147],.027,steel);
+        m.rod([s*.422,1.127,-1.146],[s*.422,1.466,-1.147],.027,steel);
+        p.box(s*.765,1.47,-1.135,.038,.181,.35,base,.12);
+        for(let i=0;i<3;i++)p.box(s*.696,1.002,.01+i*.16,.01,.198,.083,ink,.39);
+      }
+      w.box(0,1.466,-1.134,1.53,.057,.301,ink,.14);
+      p.box(0,1.50,-1.26,1.54,.031,.047,edge,.14);
+      w.box(0,.729,1.265,1.55,.059,.207,ink);
+      p.box(0,.702,1.316,1.55,.024,.115,base);
+    }else if(id===3){
+      // Expedition hardtop, roof basket, cargo and tubular front guard.
+      p.box(0,1.35,-.73,1.154,.438,.928,shade);
+      p.box(0,1.56,-.733,1.19,.069,.962,base);
+      w.box(0,1.365,-1.2,1.01,.254,.023,ink);
+      for(const s of [-1,1]){
+        w.box(s*.58,1.365,-.725,.026,.255,.722,ink);
+        p.box(s*.597,1.365,-.73,.024,.278,.047,base);
+        m.rod([s*.515,1.6,-1.17],[s*.515,1.6,-.324],.03,steel);
+        m.rod([s*.51,1.72,-1.17],[s*.51,1.72,-.324],.025,ink);
+        for(const z of [-1.17,-.324])m.rod([s*.51,1.59,z],[s*.51,1.72,z],.024,ink);
+        m.rod([s*.35,.781,1.314],[s*.35,1.157,1.39],.035,ink);
+        spot(s*.18,1.021,1.39,.102);
+        w.box(s*.674,.842,.07,.07,.11,.744,ink);
+      }
+      for(const z of [-1.17,-.324])m.rod([-.51,1.72,z],[.51,1.72,z],.025,ink);
+      m.rod([-.37,1.157,1.39],[.37,1.157,1.39],.035,ink);
+      for(let i=0;i<6;i++)m.box(0,1.625,-1.11+.145*i,1.02,.024,.045,ink);
+      p.box(.214,1.711,-.765,.395,.15,.608,amber);
+      for(const z of [-.95,-.58])w.box(.214,1.716,z,.407,.162,.042,ink);
+      for(const x of [-.415,-.239])w.rod([x,1.703,-1.04],[x,1.703,-.49],.093,0x81795a,10);
+    }
     // A restrained pattern of scratches on the two bed rails; deterministic across a whole match.
     for(let i=0;i<13;i++) {const s=i%2?1:-1,z=-1.145+.83*((i*37%47)/47),x=s*(.619+.024*(i%3));m.box(x,1.148,z,.005,.004,.014+.02*(i%3),i%3?0x918b73:0x747567);}
     const wear=rng(197+(Number(id)||0));

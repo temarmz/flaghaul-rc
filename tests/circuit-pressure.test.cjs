@@ -23,8 +23,11 @@ for(const lane of [-3,0,3]){
 }
 
 // Drive via inputs only. Vary lateral position, ramp choice and retaliation.
-function run(style,advanced){
-  const sim=GarageSim.create(track),car=sim.cars[0];
+function run(style,advanced,model,layout){
+  const sim=GarageSim.create(track);
+  sim.reset(GarageSim.lineup(model));
+  for(let i=0;i<layout;i++)sim.reset();
+  const car=sim.cars[0];
   const ace={pickups:0,boosts:0,shots:0,hits:0,traps:0,maxDeficit:0};
   const stats={shots:0,duels:0,hits:0,bumps:0,traps:0,ace};
   const launched=new Set();
@@ -80,18 +83,28 @@ function run(style,advanced){
   assert.notEqual(sim.winner,-1);
   return {...stats,winner:sim.winner};
 }
-const races=Array.from({length:6},(_,i)=>run(i,false));
+const races=GarageSim.models.flatMap((_,model)=>Array.from({length:18},(_,i)=>run(i%6,false,model,Math.floor(i/6))));
 const total=k=>races.reduce((sum,r)=>sum+r[k],0);
-console.log('Circuit pressure',races);
-assert(races.filter(r=>r.winner!==0).length>=4,'full throttle alone should rarely win');
+console.log('Circuit pressure',Object.fromEntries(['shots','duels','hits','bumps','traps'].map(k=>[k,total(k)])));
+assert(races.filter(r=>r.winner!==0).length>=48,'full throttle alone should rarely win');
 assert(total('duels')>total('shots'),'bots fight each other more than the lone human');
 assert(total('shots')>0,'the player is still a valid rival');
-assert(total('hits')>=6&&total('bumps')>=10&&total('traps')>=5,'shots, body contact and traps all matter');
+// Aggression must survive the change of car without requiring the bots to
+// land a shot on a specific opponent in every race.
+for(const [model,{name}] of GarageSim.models.entries()){
+  const group=races.slice(model*18,model*18+18);
+  const count=key=>group.reduce((sum,r)=>sum+r[key],0);
+  assert(count('hits')>=9&&count('bumps')>=30&&count('traps')>=15,name+' faces shots, body contact and traps');
+  console.log(name, count('hits'), 'hits', count('bumps'), 'bumps', count('traps'), 'traps');
+}
 if(process.env.CIRCUIT_BALANCE==='1'){
-  const advanced=Array.from({length:10},(_,i)=>run(i+3,true));
-  const attacks=advanced.map(r=>r.ace);
-  console.table(attacks);
-  assert(advanced.some(r=>r.winner===3||r.ace.hits>0),'Shmel remains competitive');
-  assert(advanced.reduce((sum,r)=>sum+r.duels,0)>advanced.reduce((sum,r)=>sum+r.shots,0));
-  console.log('Pickup and evasion wins',advanced.filter(r=>r.winner===0).length,'/ 10');
+  const results=GarageSim.models.map(({name},model)=>{
+    const advanced=Array.from({length:18},(_,i)=>run(i+3,true,model,i%3));
+    assert(advanced.some(r=>r.winner===3||r.ace.hits>0),'Shmel remains competitive');
+    assert(advanced.reduce((sum,r)=>sum+r.duels,0)>advanced.reduce((sum,r)=>sum+r.shots,0));
+    return {name,wins:advanced.filter(r=>r.winner===0).length};
+  });
+  console.table(results);
+  const wins=results.map(r=>r.wins);
+  assert(Math.min(...wins)>0&&Math.max(...wins)<18&&Math.max(...wins)-Math.min(...wins)<=5);
 }

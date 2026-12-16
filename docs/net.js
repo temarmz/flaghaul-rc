@@ -48,7 +48,9 @@
     let bus=null,addr='',localLinks=new Map(),localMode='',localAuth='',localAt=0;
     let clocks=[],links=new Set(),offers=new Map(),seq=0,snapshotSeq=-1,cachedSnap=null,lastInput=0,lastSent=null;
     const api={host,join,close,makeOffer,answerOffer,acceptAnswer,inputs,broadcast,sendInput,
-      get appliedAt(){return appliedAt},get role(){return role},get room(){return room},get slot(){return slot},get count(){return slots.length},get slots(){return slots.slice()},get status(){return status}};
+      get models(){
+        return Object.fromEntries([...links].filter(t=>t.slot>0&&!t.dead&&t.model!==undefined).map(t=>[t.slot,t.model]));
+      },get appliedAt(){return appliedAt},get role(){return role},get room(){return room},get slot(){return slot},get count(){return slots.length},get slots(){return slots.slice()},get status(){return status}};
     const info=()=>({role,slot,room,count:slots.length,slots:slots.slice(),status,message});
     const invoke=(name,arg)=>{if(typeof hooks[name]==='function')hooks[name](arg);};
     function state(s,m=''){status=s;message=m;invoke('onState',info());}
@@ -126,6 +128,7 @@
           const occupied=sorted(links),free=[1,2,3].find(n=>!occupied.includes(n));
           if(!free){reject(t,'Комната заполнена: уже играют четыре человека.');return;}
           if(t.offerId){const p=offers.get(t.offerId);if(p){offers.delete(t.offerId);if(p.link)drop(p.link);else p.pc.close();}}
+          if(Number.isInteger(a.model)&&a.model>=0&&a.model<4)t.model=a.model;
           t.packedPoses=a.pose===1;t.slot=free;t.welcomedAt=ts;t.lastInput=0;t.seq=-1;t.control=input(null);t.edge={};
           send(t,{k:'welcome',v:V,r:room,i:free,s:sorted(links)});roster();if(cachedSnap)send(t,cachedSnap,true);return;
         }
@@ -171,7 +174,7 @@
     function localPost(k,b,d,i){if(bus)try{bus.postMessage({a:addr,b,k,d,i});}catch(_){}}
     function localWire(remote,isGuest){const l=bind({write:s=>localPost('bytes',remote,s),buffer:()=>0,end:()=>{localLinks.delete(remote);localPost('bye',remote);}},isGuest);
       if(l){localLinks.set(remote,l);if(!isGuest)ready(l);}return l;}
-    function ready(t){if(!t||t.dead||t.ready)return;t.ready=true;t.last=t.born=now();if(role==='guest'&&t===main)send(t,{k:'hello',v:V,r:room,pose:1});}
+    function ready(t){if(!t||t.dead||t.ready)return;t.ready=true;t.last=t.born=now();if(role==='guest'&&t===main)send(t,{k:'hello',v:V,r:room,pose:1,model:hooks.model?.()});}
     function peerLink(c,isGuest){
       if(c.serialization!=='raw'||c.label!==LABEL){c.close();return;}
       const t=bind({write:s=>c.send(s),buffer:()=>c.dataChannel?c.dataChannel.bufferedAmount:0,end:()=>c.close()},isGuest);if(!t)return;
@@ -231,7 +234,7 @@
           else if(ts-t.probe>24000){drop(t,'Связь долго не отвечает. Проверь соединение и войди снова.');continue;}
         }
         if(t.ready){
-          if(role==='guest'&&slot<0&&t===main)send(t,{k:'hello',v:V,r:room,pose:1});
+          if(role==='guest'&&slot<0&&t===main)send(t,{k:'hello',v:V,r:room,pose:1,model:hooks.model?.()});
           else send(t,{k:'ping'},true);
         }
       }
