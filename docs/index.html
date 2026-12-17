@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#141811"><meta name="description" content="Гаражные гонки на миниатюрных монстр-траках. Четыре пикапа, один флаг. Набери минуту за несколько захватов — один или по сети."><title>Флаг в руки · Flaghaul RC</title><link rel="icon" href="assets/flag.svg"><link rel="stylesheet" href="style.css?v=11"></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#141811"><meta name="description" content="Гаражные гонки на миниатюрных монстр-траках. Четыре пикапа, один флаг. Набери минуту за несколько захватов — один или по сети."><title>Флаг в руки · Flaghaul RC</title><link rel="icon" href="assets/flag.svg"><link rel="stylesheet" href="style.css?v=12"></head>
 <body data-mode="menu">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 21V3m1 1c5-4 9 4 15-1v11c-6 5-10-3-15 1"/></symbol>
@@ -19,13 +19,13 @@
 <div id="home-art" aria-hidden="true"></div>
 <header class="topbar"><div class="brand"><i class="brand-stripes"></i><span>ГАРАЖНАЯ ЛИГА</span></div><div class="header-end"><div class="scale"><span>МАСШТАБ</span> <b>1:10</b></div><button id="sound" class="icon" aria-label="Выключить звук" title="Звук (M)"><svg><use href="#i-sound"/></svg></button><button id="full" class="icon" aria-label="Полный экран" title="Полный экран"><svg><use href="#i-full"/></svg></button><button id="pause" class="icon" aria-label="Пауза" title="Пауза (Esc)" hidden><svg><use href="#i-pause"/></svg></button></div></header>
 <main id="menu"><div class="menu-copy">
-<div class="eyebrow"><span class="race-mark"></span> ГАРАЖНЫЕ ГОНКИ</div>
+<div class="eyebrow"><span class="race-mark"></span> ВЫБОР УРОВНЯ</div>
 <h1>ФЛАГ<br><em>В РУКИ</em></h1>
 <section id="level-step" aria-label="Выбор уровня">
 <div class="level-picker" role="group" aria-label="Уровень">
-<button data-level="flag" aria-pressed="true"><svg aria-hidden="true"><use href="#i-flag"/></svg><span><b>Мастерская</b><small>Захват флага · 60 сек</small></span></button>
+<button data-level="flag" aria-pressed="true"><svg aria-hidden="true"><use href="#i-flag"/></svg><span><b>Мастерская</b><small>Захват флага · 60 с</small></span></button>
 <button data-level="circuit" aria-pressed="false"><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M7 5c-7 3-4 14 2 14 4 0 5-6 10-5s9 2 10-4-7-8-12-5-6-2-10 0Z" fill="none" stroke="currentColor" stroke-width="2.5"/></svg><span><b>Портовое кольцо</b><small>Гонка · 3 круга</small></span></button></div>
-<button id="next-step" class="primary">Выбрать машину</button></section>
+<button id="next-step" class="primary">Выбрать машину<svg aria-hidden="true"><use href="#i-play"/></svg></button></section>
 <section id="car-step" aria-label="Выбор машины" hidden>
 <button id="back-step" class="minor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg><span>Мастерская</span></button>
 <div class="showroom">
@@ -46,7 +46,7 @@
     <div id="colors" role="group" aria-label="Выбери пикап"></div>
 <div class="actions"><button id="start" class="primary"><svg><use href="#i-play"/></svg>ОДИНОЧНЫЙ ЗАЕЗД</button><button id="online" class="minor net-button">По сети</button></div></div></div></section>
 <button id="help" class="minor">Управление</button>
-</div><div class="arena-tag"><svg><use href="#i-garage"/></svg><div><small>АРЕНА</small><strong>Мастерская</strong></div></div>
+</div>
 </main>
 <div id="hud" hidden>
 <div id="positions" aria-label="Суммарное время с флагом"></div>
@@ -66,7 +66,21 @@
 <div class="touch"><div class="touch-left"><button data-input="left" aria-label="Руль влево">◀</button><button data-input="right" aria-label="Руль вправо">▶</button></div><div class="touch-right"><button data-input="jump">Прыжок</button><button data-input="mine">Мина</button><button data-input="oil">Масло</button><button data-input="back">Назад</button><button data-input="gas" class="gas">Газ</button></div><button class="rescue" id="touch-recover" aria-label="Вернуть на колёса"><svg><use href="#i-recover"/></svg></button></div>
 </div>
 <div id="start-fade" aria-hidden="true"></div>
-<dialog id="modal"><div class="dialog-wrap"><div class="dialog-rule"></div><small id="dialog-label">ГАРАЖНАЯ ЛИГА</small><h2 id="dialog-title"></h2><div id="dialog-body"></div><div class="dialog-actions" id="dialog-actions"></div></div></dialog>
-<template id="instructions"><div class="instructions"><div><kbd>W A S D</kbd><span>Газ, задний ход и руль. Стрелки тоже работают.</span></div><div><kbd>Q / E</kbd><span>Оставить мину-пружинку или масло за машиной. Ловушки перезаряжаются отдельно.</span></div><div><kbd>Shift</kbd><span>Подбери ускоритель со стрелками. Можно хранить три заряда и тратить по одному кнопкой Shift.</span></div><div><kbd>F</kbd><span>Подбери пушку. Когда башня наведётся на соперника, нажми F для одного выстрела.</span></div><div><kbd>Пробел</kbd><span>Нажми для прыжка, удерживай для более высокого. Приземлись на соперника с флагом.</span></div><div><kbd>X</kbd><span>Ручной тормоз для резкого поворота.</span></div><div><kbd>R / C</kbd><span>Вернуться на колёса / сменить дальность камеры.</span></div><div><kbd>Esc / P</kbd><span>Пауза и продолжение заезда.</span></div></div><p class="touch-note">На сенсорном экране используй кнопки по краям. Для широкого обзора поверни устройство горизонтально.</p><p class="help-rule"><b>Правило флага.</b> Набери 60 секунд в сумме. Через две секунды после захвата флаг можно выбить ловушкой или выстрелом. Подбери его с земли первым.</p></template>
-<script defer src="vendor/three.min.js"></script><script defer src="arena.js?v=5"></script><script defer src="circuit.js?v=11"></script><script defer src="hazards.js?v=5"></script><script defer src="powerups.js?v=11"></script><script defer src="trucks.js?v=11"></script><script defer src="sim.js?v=11"></script><script defer src="audio.js?v=5"></script><script defer src="vendor/peerjs.min.js"></script><script defer src="relay-config.js"></script><script defer src="vendor/vdoninja-sdk-1.6.2.min.js"></script><script defer src="vdo-room.js"></script><script defer src="net.js?v=11"></script><script defer src="lobby.js?v=11"></script><script defer src="guest-motion.js?v=5"></script><script defer src="showroom.js?v=11"></script><script defer src="game.js?v=11"></script>
+<dialog id="modal" aria-labelledby="dialog-title"><div class="dialog-wrap"><div class="dialog-rule"></div><small id="dialog-label">ГАРАЖНАЯ ЛИГА</small><h2 id="dialog-title" tabindex="-1"></h2><div id="dialog-body"></div><div class="dialog-actions" id="dialog-actions"></div></div></dialog>
+<template id="instructions">
+  <p class="help-rule" data-rule="flag">Держи флаг в кузове в сумме 60 секунд. Через 2 секунды после захвата его можно отобрать ударом.</p>
+  <p class="help-rule" data-rule="circuit">Пройди 3 круга первым. Шины можно перепрыгнуть или объехать. В прыжке можно уклониться от выстрела.</p>
+  <p class="touch-note">На телефоне руль слева, газ и прыжок справа. Удерживай прыжок, чтобы взлететь выше. Кнопки над рулём включают ускорение и пушку.</p>
+  <div class="instructions">
+    <div><kbd>W A S D</kbd><span>Газ, задний ход и руль. Стрелки тоже работают.</span></div>
+    <div><kbd>Пробел</kbd><span>Прыжок. Удерживай, чтобы прыгнуть выше.</span></div>
+    <div><kbd>X</kbd><span>Ручной тормоз для резкого поворота.</span></div>
+    <div><kbd>Shift</kbd><span>Ускорение. В запасе до трёх зарядов.</span></div>
+    <div><kbd>F</kbd><span>Выстрел из подобранной пушки. Наведение автоматическое.</span></div>
+    <div><kbd>Q / E</kbd><span>Оставить мину или разлить масло.</span></div>
+    <div><kbd>R / C</kbd><span>Вернуться на колёса или сменить камеру.</span></div>
+    <div><kbd>Esc / P</kbd><span>Пауза и продолжение заезда.</span></div>
+  </div>
+</template>
+<script defer src="vendor/three.min.js"></script><script defer src="arena.js?v=5"></script><script defer src="circuit.js?v=11"></script><script defer src="hazards.js?v=5"></script><script defer src="powerups.js?v=11"></script><script defer src="trucks.js?v=11"></script><script defer src="sim.js?v=11"></script><script defer src="audio.js?v=5"></script><script defer src="vendor/peerjs.min.js"></script><script defer src="relay-config.js"></script><script defer src="vendor/vdoninja-sdk-1.6.2.min.js"></script><script defer src="vdo-room.js"></script><script defer src="net.js?v=11"></script><script defer src="lobby.js?v=12"></script><script defer src="guest-motion.js?v=5"></script><script defer src="showroom.js?v=12"></script><script defer src="game.js?v=12"></script>
 </body></html>

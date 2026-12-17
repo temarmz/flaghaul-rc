@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flaghaul RC · Визуальный регресс</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(16px,4vw,70px);max-width:1640px;background:#111919;color:#faf8ec;font:16px/1.55 system-ui,sans-serif}
+header,section,footer{border-bottom:1px solid #40504d;padding:24px 0}
+h1,h2{line-height:1.08;letter-spacing:-.03em;margin:12px 0}
+h1{font-size:clamp(38px,6vw,82px)}h2{font-size:clamp(24px,3vw,38px)}
+p{max-width:82ch;color:#d0d9d4}
+small,figcaption{font:bold 12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em;color:#ffda35}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+a{color:inherit}nav a,summary{border:1px solid #485551;padding:8px 14px;border-radius:4px;text-decoration:none;cursor:pointer}
+nav a:hover,summary:hover{color:#ffda35}
+details{margin:12px 0}details[open] summary{background:#202b29}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:14px 0}figcaption{margin-bottom:6px}
+img{display:block;max-width:100%;max-height:70vh;width:auto;margin:auto;border-radius:4px}
+figure a{display:grid;background:#0b100f;padding:4px;border-radius:6px}
+@media(max-width:720px){.pair{grid-template-columns:1fr;gap:0}}
+</style>
+<header>
+<small>Flaghaul RC · 18 декабря 2026</small>
+<h1>Визуальный регресс</h1>
+<p>18 сравнений и 3 дополнительных проверки. Выбери этап и открой нужный размер экрана. Нажми на снимок, чтобы увидеть его в исходном размере.</p>
+<nav></nav>
+</header>
+<main></main>
+<footer>
+<h2>Что проверено</h2>
+<p>До правок снята версия 485c320 на GitHub Pages. После правок снята локальная веб-сборка. В динамических сценах сравнивается расположение интерфейса. Машины, таймеры, анимация и позиции ботов меняются между заездами.</p>
+<p>Тест расположения элементов на 15 размерах от 320 × 568 до 1920 × 1080 проверяет границы и пересечения. Сенсорное управление проверено в эмуляции. На реальных телефонах, со скринридером и при открытой экранной клавиатуре проверка не проводилась. Сетевые матчи проверены на двух локальных клиентах.</p>
+<p>Для повторной проверки из корня проекта запусти <code>node tests/layout-browser.cjs</code>. Для проверки радара, сенсорного ввода, звука и восстановления графики используй <code>node tests/graphics-browser.cjs</code>.</p>
+</footer>
+<script>
+const steps=[
+['Выбор уровня','Исправлено','Оставил две иллюстрации и жёлтую рамку выбранного режима. Убрал дублирующую плашку у колеса. Основная кнопка и справка теперь стоят рядом. На планшете машина остаётся в кадре, а на коротком экране шапка больше не касается заголовка.',[
+[1,'Мастерская · 1024 × 680'],[2,'Мастерская · 390 × 844'],[3,'Порт · 390 × 844'],[4,'Порт · 568 × 320'],[15,'Мастерская · 768 × 1024'],[16,'Порт · 768 × 1024'],[19,'Подпись времени · 320 × 568']]],
+['Выбор машины','Сохранено и уточнено','Поворот модели, силуэты, числовые показатели и карточки помогают сравнивать машины. Оставил их. Усилил отметку выбранной карточки и добавил рамку при управлении обзором с клавиатуры.',[
+[9,'Корсар · 1024 × 680'],[6,'Корсар · 320 × 568']]],
+['Управление','Исправлено','Раньше окно могло открываться на последней строке. Теперь первым видно правило выбранного уровня. Подсказки для телефона идут перед клавиатурой. Длинный текст прокручивается между заголовком и кнопкой возврата.',[
+[5,'Правила кольца · 568 × 320'],[20,'Правила мастерской · 320 × 568']]],
+['Игра по сети','Исправлено','Убрал пустую область для статуса, сократил вводный текст. Без кода выделено создание комнаты, с кодом — вход. Ошибка выделена цветом и объяснена текстом. При исправлении кода сообщение исчезает.',[
+[7,'Комната · 320 × 568'],[8,'Комната · 1024 × 680'],[21,'Неверный код · 1024 × 680']]],
+['Старт и заезд','Исправлено','Поднял светофор выше первого трамплина. В гонке место теперь указано числом слева, круг — справа. Жёлтая полоса отмечает игрока. В мастерской флажок отдельно показывает владельца. Радар, турбо и пушку оставил по краям, чтобы не закрывать дорогу.',[
+[10,'Старт · 1024 × 680'],[11,'Кольцо · 568 × 320'],[13,'Мастерская · 390 × 844'],[14,'Владелец флага · 1024 × 680']]],
+['Пауза','Исправлено','Указал текущий уровень. Самая заметная кнопка возвращает в заезд, справка и выход расположены рядом. Проверен возврат к игре.',[[12,'Пауза · 568 × 320']]],
+['Финиш','Исправлено','На кольце отображалось название мастерской. Теперь заголовок соответствует уровню. Итоговое место или время легко найти по выделенной строке игрока. Кнопки повторного заезда и выхода видны сразу.',[[18,'Итоги кольца · 1280 × 720'],[17,'Итоги мастерской · 1280 × 720']]]
+];
+function figure(n,version,title){
+  const file=String(n).padStart(2,'0')+'-'+version+'.jpg';
+  const label=version==='after'?'После':'До';
+  return '<figure><figcaption>'+label+'</figcaption><a href="'+file+'"><img loading="lazy" src="'+file+'" alt="'+title+' · '+label+'"></a></figure>';
+}
+steps.forEach(([name,status,note,frames],i)=>{
+ const num=i+1;
+ document.querySelector('nav').insertAdjacentHTML('beforeend','<a href="#s'+num+'">'+num+' · '+name+'</a>');
+ const items=frames.map(([n,title],j)=>'<details '+(!j?'open':'')+'><summary>'+title+'</summary><div class="'+(n<=18?'pair':'single')+'">'+(n<=18?figure(n,'before',title):'')+figure(n,'after',title)+'</div></details>').join('');
+ document.querySelector('main').insertAdjacentHTML('beforeend','<section id="s'+num+'"><small>0'+num+' / '+status+'</small><h2>'+name+'</h2><p>'+note+'</p>'+items+'</section>');
+});
+</script>
+</html>
