@@ -40,21 +40,26 @@ async function run(){
     const dialog=['#dialog-title','#dialog-body','#dialog-actions'];
     for(const course of ['flag','circuit']){
       await click('[data-level='+course+']');
-      await check(course,['.topbar','h1','.level-picker','#next-step','#help']);
-      await click('#help');
-      assert(await tab.eval("document.querySelector('#dialog-body').scrollTop===0 && document.querySelector('#dialog-body .help-rule').dataset.rule==='"+course+"'"));
-      await check('help',dialog);
-      await click('#dialog-actions button');
+      await check(course,['.topbar','h1','.level-picker','#next-step']);
+      assert(await tab.eval("document.title==='Flaghaul RC' && !document.querySelector('#help,#instructions,kbd') && getComputedStyle(document.querySelector('h1')).backgroundImage.includes('flaghaul.svg')"));
     }
     await click('#next-step');
     for(let i=1;i<=4;i++){
       await click('.swatch:nth-child('+i+')');
-      await check('model '+i,['.topbar','#back-step','#help','#truck-name','.specs','#colors','.selection .actions','.spin-control']);
+      await check('model '+i,['.topbar','#back-step','#truck-name','.specs','#colors','.selection .actions','.spin-control']);
     }
     await click('#online');
     await check('room',dialog);
     await click('#dialog-actions .minor');
+    await tab.send('Emulation.setDeviceMetricsOverride',{width:844,height:390,mobile:true,deviceScaleFactor:1});
     await click('#start');
+    for(let i=1;i<=3;i++){
+      await tab.wait("!document.querySelector('#flyover').hidden && document.querySelector('#flyover').dataset.shot==='"+i+"'","camera "+i);
+      assert(await tab.eval("roomQA.sim.time===0 && document.querySelector('#countdown').hidden"));
+      assert.deepEqual(await tab.eval('('+layoutProblems.toString()+')(["#flyover .wordmark",".header-end",".scene-caption","#skip-intro"])'),[]);
+    }
+    await tab.wait("!document.querySelector('#countdown').hidden && document.querySelector('#flyover').hidden",'lights after the third shot');
+    assert.equal(await tab.eval("roomQA.sim.time"),0);
     await tab.wait("document.body.dataset.mode==='play'",'race',45000);
     assert(await tab.eval("document.querySelectorAll('#positions .local em').length===1"));
     await tab.send('Emulation.setTouchEmulationEnabled',{enabled:true});
@@ -68,7 +73,7 @@ async function run(){
     await check('result',dialog);
     assert.deepEqual(tab.errors,[]);
     assert.deepEqual(issues,[]);
-    console.log('PASS level picker, controls, four models, room, race, pause and results across '+screens.length+' sizes');
+    console.log('PASS level picker, three camera shots, four models, room, race, pause and results across '+screens.length+' sizes');
   }finally{await tab.close();server.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

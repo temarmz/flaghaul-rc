@@ -253,7 +253,10 @@
     function label(str,small,w,h,x,y,z,ry=0,colors=['#2d3636','#ebdfb9']){
       const tex=makeTex(768,256,(c)=>{c.fillStyle=colors[0];c.fillRect(0,0,768,256);
         c.strokeStyle=colors[1];c.lineWidth=4;c.strokeRect(12,12,744,232);
-        c.fillStyle=colors[1];c.textAlign='center';c.textBaseline='middle';c.font='900 107px Arial,sans-serif';c.fillText(str,384,100,693);
+        c.fillStyle=colors[1];c.textAlign='center';c.textBaseline='middle';c.font='900 107px Arial,sans-serif';
+        const logo=document.querySelector('img.brand');
+        if(str==='FLAGHAUL RC'&&logo?.naturalWidth)c.drawImage(logo,52,45,664,103);
+        else c.fillText(str,384,100,693);
         c.font='bold 32px monospace';c.fillText(small,384,190,688);
         for(let i=0;i<1700;i++){c.fillStyle='rgba(70,62,54,.24)';c.fillRect(rand()*768,rand()*256,rand()*5+.5,1);}
       },false);
@@ -637,7 +640,7 @@
     }
     // A cut-steel square and an old saw, not a featureless wall.
     box(15.6,14.7,29.79,.23,3.8,.13,0xa2a595,metal);box(16.6,12.89,29.79,2.23,.23,.13,0xa2a595,metal);
-    label('ГАРАЖ','МАСТЕРСКАЯ  /  1 : 10',9.9,3.3,-21.0,15.9,30.57,Math.PI);
+    label('FLAGHAUL RC','МАСТЕРСКАЯ',9.9,3.3,-21.0,15.9,30.57,Math.PI);
     label('RC  •  010','СЕКТОР ИСПЫТАНИЙ',6.9,2.3,24.5,13.1,30.56,Math.PI,['#c0a35f','#333e3a']);
     // Paint tins and a workbench vise reinforce model scale.
     const paperCache=new Map();
@@ -656,7 +659,7 @@
       const m=basic(0xffffff,{map:tex,roughness:.96,envMapIntensity:.35});paperCache.set(id,m);return m;
     }
     const canGreen=paper('ЭМАЛЬ','ПФ  /  115','#446660',true),canRed=paper('ГРУНТ','ГФ  /  021','#8c503b',true),canYell=paper('ЛАК','ПАРКЕТНЫЙ','#8e6e3a',true);
-    const tags=[paper('КРЕПЁЖ','М3 / М4 / М5'),paper('ДЕТАЛИ','RC   1 : 10','#776442'),paper('ПРОВОД','12 V  /  МЕДЬ','#555f65')];
+    const tags=[paper('КРЕПЁЖ','М3 / М4 / М5'),paper('ДЕТАЛИ','FLAGHAUL RC','#776442'),paper('ПРОВОД','12 V  /  МЕДЬ','#555f65')];
     function sticker(x,y,z,w,h,tag){add(quad,tag,0xffffff,x,y,z,w,h,1,0,Math.PI);}
     function tin(x,y,z,r,h,color,tag=canGreen){
       cyl(x,y+h/2,z,r,h,color,metal);cyl(x,y+h*.51,z,r*1.012,h*.66,0xffffff,tag);

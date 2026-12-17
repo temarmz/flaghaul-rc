@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 606 94" role="img" aria-label="Flaghaul RC">
+  <title>Flaghaul RC</title>
+  <g transform="translate(22 3) skewX(-13)" fill-rule="evenodd">
+    <g fill="#f8f6e8">
+      <path d="M0 88V0H52V17H21V36H46L42 53H21V88Z"/>
+      <path d="M58 0H79V71H107L104 88H58Z"/>
+      <path id="a" d="M109 88L124 0H159L174 88H152L150 71H133L131 88ZM135 54H148L143 17H140Z"/>
+      <path d="M178 12L190 0H236V17H202L199 20V68L202 71H216V53H208V36H236V88H190L178 76Z"/>
+      <path d="M244 0H265V34H281V0H302V88H281V52H265V88H244Z"/>
+      <use href="#a" x="198"/>
+      <path d="M376 0H397V68L400 71H411L414 68V0H435V76L423 88H388L376 76Z"/>
+      <path d="M443 0H464V71H492L489 88H443Z"/>
+    </g>
+    <path d="M500 0H581V76L569 88H500Z" fill="#ffda35"/>
+    <g fill="#141b1c" transform="translate(508 15)">
+      <path d="M0 58V0H26L32 6V29L26 35L33 58H20L14 38H12V58ZM12 11V27H18L20 25V13L18 11Z"/>
+      <path d="M37 7L44 0H65V11H52L49 14V44L52 47H65V58H44L37 51Z"/>
+    </g>
+  </g>
+</svg>

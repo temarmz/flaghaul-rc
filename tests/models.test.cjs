@@ -17,6 +17,7 @@ const results=models.map((model,id)=>{
   move(225,{throttle:1});
   const speed=car.speed;
   assert(Math.abs(speed-model.speed)<.3);
+  assert(speed>23.5&&launch>13,model.name+" meets the new pace on level ground");
   // Start every truck at the same speed to isolate steering response.
   car.vz=10;
   move(23,{steer:1});

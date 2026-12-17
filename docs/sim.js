@@ -6,10 +6,10 @@
   const RACE = {catchUpDistance:12, maxExtraBoost:1.8};
   // Level road without boost: governor (m/s), motor force per unit mass, steering/grip ratio.
   const models = [
-    {name:'Корсар',role:'Универсал',speed:17.5,drive:20.8,turn:1},
-    {name:'Прибой',role:'Слалом',speed:17.4,drive:19.8,turn:1.15},
-    {name:'Бархан',role:'Скорость',speed:17.95,drive:18.2,turn:.92},
-    {name:'Егерь',role:'Разгон',speed:17.2,drive:24.6,turn:.95}
+    {name:'Корсар',role:'Универсал',speed:24.5,drive:33.5,turn:1},
+    {name:'Прибой',role:'Слалом',speed:24.3,drive:32,turn:1.15},
+    {name:'Бархан',role:'Скорость',speed:25.2,drive:30,turn:.92},
+    {name:'Егерь',role:'Разгон',speed:24,drive:39,turn:.95}
   ].map(Object.freeze);
   function lineup(first,guests={}){
     const ids=[first,guests[1],guests[2],guests[3]];
@@ -193,7 +193,7 @@
       if(c.boostCharges<=0||c.boostTime>0)return;
       c.boostCharges--;
       const speed=Math.hypot(c.vx,c.vz),tx=speed>1?c.vx/speed:Math.sin(c.yaw),
-        tz=speed>1?c.vz/speed:Math.cos(c.yaw),speed2=Math.min(23,Math.max(8.7,speed+6.6));
+        tz=speed>1?c.vz/speed:Math.cos(c.yaw),speed2=Math.min(31,Math.max(12,speed+9.4));
       c.vx=tx*speed2;c.vz=tz*speed2;c.boostTime=RULES.boostDuration;
       if(arena.gates){
         // A collected boost lasts longer in pursuit, with the same cap for every driver.
@@ -226,7 +226,7 @@
       const desired=Math.atan2(target.x-c.x,target.z-c.z);
       c.turretYaw=ang(c.turretYaw+clamp(ang(desired-c.turretYaw),-7*dt,7*dt));
     }
-    const SHOT_SPEED=30, SHOT_LIFE=1.7, SHOT_RADIUS=.17;
+    const SHOT_SPEED=42, SHOT_LIFE=1.25, SHOT_RADIUS=.17;
     function fire(c) {
       if(!c.cannonReady||c.aimTarget<0)return;
       const t=sim.cars[c.aimTarget],yaw=c.turretYaw;
@@ -427,14 +427,14 @@
       }
       tx=aim.x+aim.dx*behind+aim.dz*lane;tz=aim.z+aim.dz*behind-aim.dx*lane;
       // Do not brake against the boost. Lift only for the tightest corners.
-      targetSpeed=(c.boostTime>0||attackBoost&&c.boostCharges?27:23.5)-5*local.grade
-        -6*clamp(bend-1,0,1);
+      targetSpeed=(c.boostTime>0||attackBoost&&c.boostCharges?37:30)-5*local.grade
+        -11*clamp(bend-.72,0,1);
       return {tx,tz,targetSpeed,attackBoost,hop};
     }
     function bot(c,dt) {
       const id=c.id, t=sim.time, owner=sim.owner;
       if(t<c.aiDelay) return EMPTY;
-      let tx=sim.flag.x,tz=sim.flag.z,targetSpeed=12.4+id*.26, dist,attackBoost=false,hop=false,avoid=.96;
+      let tx=sim.flag.x,tz=sim.flag.z,targetSpeed=16+id*.4, dist,attackBoost=false,hop=false,avoid=.96;
       if(arena.gates){
         ({tx,tz,targetSpeed,attackBoost,hop}=circuitPlan(c));
       }else if(owner===id) {
@@ -450,7 +450,7 @@
           if(d<9) {const w=(9-d)*.75/d;sideX+=dx*w;sideZ+=dz*w;}
         }
         tx=clamp(tx+sideX,-bx+3,bx-3);tz=clamp(tz+sideZ,-bz+3,bz-3);
-        targetSpeed=13;avoid=1.15;
+        targetSpeed=17;avoid=1.15;
       } else if(owner>=0) {
         const e=sim.cars[owner];dist=distance(c,e);
         // One direct tackler, two wider lines. Swerving out of a pincer must be possible.
@@ -475,7 +475,7 @@
           Math.cos(ang(Math.atan2(e.x-c.x,e.z-c.z)-c.yaw))>.91 &&
           (id===2 || Math.sin(t*.6+id)>0.6);
         if(hop)c.aiJump=4.8+id*.8;
-        targetSpeed=10.5+id*.43-rank*.27;avoid=.73;
+        targetSpeed=15+id*.5-rank*.27;avoid=.73;
       }
       // Pick up useful equipment along the route without abandoning a close tackle.
       let detour=null;
@@ -511,6 +511,7 @@
       if(c.stuckTime>1.0&&c.reverseFor<=0){c.reverseFor=.66;c.stuckTime=0;}
       if(c.reverseFor>0){c.reverseFor-=dt;return {steer:-clamp(error*1.8,-1,1),throttle:-.88};}
       targetSpeed*=1-.42*clamp((Math.abs(error)-(arena.gates ? .65 : .28))/1.35,0,1);
+      if(!arena.gates&&owner<0&&!detour&&!c.route)targetSpeed=Math.min(targetSpeed,4+dist*1.1);
       const throttle=clamp(.19+(targetSpeed-c.speed)*.43,-.35,1);
       const weapon=botWeapon(c),aimed=sim.cars[c.aimTarget];
       const fireAt=aimed&&Math.abs(ang(Math.atan2(aimed.x-c.x,aimed.z-c.z)-c.turretYaw))<.15&&
@@ -577,8 +578,8 @@
       const forwardBefore=fwd;
       const grade=arena.slope?.(c.x,c.z,fx,fz)||0;
       const pursuit=pursuitPower(c);
-      const cap=(c.boosting?24.3:model.speed+pursuit)-grade*5;
-      let driveForce=throttle>=0?throttle*(c.boosting?31:model.drive+pursuit*1.6):throttle*(fwd>1?31:12);
+      const cap=(c.boosting?31:model.speed+pursuit)-grade*5;
+      let driveForce=throttle>=0?throttle*(c.boosting?54:model.drive+pursuit*1.6):throttle*(fwd>1?42:12);
       if(fwd<-.6 && throttle>.1)driveForce*=1.33;
       if((fwd>cap&&driveForce>0)||(fwd< -6.5&&driveForce<0))driveForce=0;
       if(fwd>cap-.2 && driveForce>0)driveForce*=clamp((cap-fwd)*3,0,1);
@@ -586,12 +587,13 @@
       fwd+=((driveForce-G*grade)*groundBlend-drag)*dt;
       if(brake&&c.grounded)fwd=decay(fwd,0,1.36,dt);
       if(Math.abs(throttle)<.03&&c.grounded)fwd=decay(fwd,0,.37,dt);
-      const lateral=(brake?2.45:9.1*model.turn)*grip*c.grip*groundBlend + .045;
+      const pace=clamp((Math.abs(fwd)-10)/14,0,1);
+      const lateral=(brake?2.45:(9.1+4*pace)*model.turn)*grip*c.grip*groundBlend + .045;
       side=decay(side,0,lateral,dt);
       c.vx=fx*fwd+lx*side;c.vz=fz*fwd+lz*side;
-      const steerResponse=model.turn*(1.03+1.43/(1+Math.abs(fwd)*.085)) * (brake?1.38:1);
+      const steerResponse=model.turn*(1+.36*pace)*(1.03+1.43/(1+Math.abs(fwd)*.085)) * (brake?1.38:1);
       const desiredYaw=c.steer*steerResponse*clamp(fwd/3.5,-1,1)*grip*(c.skid>0?.3:1)+(c.skid>0?c.skidDir*1.9*clamp(c.skid/.55,0,1):0);
-      c.yawV=decay(c.yawV,desiredYaw,dt>0?(c.grounded?6.0:1.55):0,dt);
+      c.yawV=decay(c.yawV,desiredYaw,dt>0?(c.grounded?6+2*pace:1.55):0,dt);
       c.yaw=ang(c.yaw+c.yawV*dt);
       const acc=clamp((fwd-forwardBefore)/dt,-26,24),lat=fwd*c.yawV;
       ap+=acc*.074*groundBlend; ar+=lat*.12*groundBlend;

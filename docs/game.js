@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), A=window.GarageAudio;
 const arenas={flag:window.GarageArena,circuit:window.GarageCircuit};
 let level='flag',GarageArena=arenas.flag,trackView;
 const courseCache=new Map();
-const introLength=4.8;
+const shotTime=4.2,settle=3.65,introLength=settle+3*shotTime;
 function race(){return GarageArena===arenas.circuit;}
 function selectLevel(name){
  level=name;
@@ -41,7 +41,6 @@ function startLights(remaining){
  const count=$('#countdown'),lamps=count.firstElementChild,green=remaining<=0;
  if(remaining<-.48&&count.hidden)return;
  count.hidden=remaining>3||remaining<-.48;
- document.body.style.setProperty('--fade',String(cap((remaining-3.65)/1.15,0,1)));
  if(count.hidden)return;
  const lit=green?3:4-Math.ceil(remaining);
  lamps.classList.toggle('go',green);
@@ -68,7 +67,7 @@ function pilot(id){if(id===me())return 'Ты';if(id===0)return 'Ведущий';
 const cap=(x,l,h)=>Math.max(l,Math.min(h,x)), lerp=(a,b,t)=>a+(b-a)*t, smooth=(s,dt)=>1-Math.exp(-s*dt), ang=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const fmt=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function modeTo(s){mode=s;document.body.dataset.mode=s;$('#hud').hidden=s==='menu';$('#pause').hidden=!(s==='play'||s==='countdown');if(s==='menu'){A.enabled(false);$('#stage').style.visibility='hidden'}else $('#stage').style.visibility='visible'}
+function modeTo(s){mode=s;if(s!=='countdown')flyover.hidden=true;document.body.dataset.mode=s;$('#hud').hidden=s==='menu';$('#pause').hidden=!(s==='play'||s==='countdown');if(s==='menu'){A.enabled(false);$('#stage').style.visibility='hidden'}else $('#stage').style.visibility='visible'}
 function mute(v){muted=v;store.set('mute',v?'1':'0');A.mute(v);$('#sound use').setAttribute('href',v?'#i-muted':'#i-sound');$('#sound').setAttribute('aria-label',v?'Включить звук':'Выключить звук');$('#sound').setAttribute('aria-pressed',String(!v))}
 mute(muted);
 function clearInput(){keys.clear();touch.clear();presses.clear();for(const b of document.querySelectorAll('[data-input].pressed'))b.classList.remove('pressed')}
@@ -78,17 +77,11 @@ function panel(context,label,title,html,buttons){dialogContext=context;$('#dialo
  body.scrollTop=modal.scrollTop=0;
  body.tabIndex=body.scrollHeight>body.clientHeight?0:-1;
  const focus=context==='network'&&!matchMedia('(pointer:coarse)').matches?$('#net-room'):
-   context==='help'||context==='network'?$('#dialog-title'):row.querySelector('button');
+   context==='network'?$('#dialog-title'):row.querySelector('button');
  focus?.focus({preventScroll:true});
 }
 function closePanel(){if(modal.open)modal.close();dialogContext=''}
-function help(){
- const origin=mode,guide=$('#instructions').content.cloneNode(true);
- guide.querySelector('[data-rule]:not([data-rule="'+level+'"])').remove();
- const content=document.createElement('div');
- content.append(guide);
- panel('help',$('#back-step span').textContent,'Управление',content.innerHTML,[['Понятно',()=>{if(origin==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()},true]])}
-function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['Управление',help,false],['В гараж',home,false]])}
+function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
 function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
 function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
 function home(){lobby?.close();closePanel();modeTo('menu');menuStep(false);clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true}
@@ -254,7 +247,7 @@ function makeCars(ids=GarageSim.lineup(livery,lobby?.net?.models)){
  fxBag.reset();$('#callout').className='';
  recentHits=[];hitSequence=0;lastSeenHit=0;joinedAt=-1;
 }
-function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);chase(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
+function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);director(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
 function updateModel(dt){trackView.environment.userData.animate?.(visualClock);
  const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);const guest=lobby?.net?.role==='guest';
  if(guest)easeCars=guestMotion.frame(sim,me(),activeInput,performance.now(),dt);
@@ -288,10 +281,93 @@ function clearCameraBoom(car, pivot, eye){
    }
  }
 }
+// Each move has its own camera rail and focus rail. Both follow the host clock.
+const rails={
+ circuit:[
+  [[48,197,-158],[-32,166,-131],[0,0,-18],[0,0,-10]],
+  [[110,13,35],[98,14,57],[91,7,67],[63,9.5,76]],
+  [[104,2.4,-16],[117,1.3,-16],[109,1,-23],[112,1,-23]]
+ ],
+ flag:[
+  [[44,18,-34],[18,15,-32],[0,1,6],[0,1,6]],
+  [[6,4,-7],[-3,2,-6.5],[0,1.35,0],[0,1.35,0]],
+  [[6,2.7,-2.5],[5,1.2,7],[11,1,4],[11,1,4]]
+ ]
+};
+const workshopRival=[[1,2.7,9],[-9,1.35,6],[-6,1,13],[-6,1,13]];
+// In portrait, look along the long axis so both hairpins fit.
+const verticalPort=[[115,287,15],[96,245,-18],[0,0,0],[-5,0,0]];
+const flyover=$('#flyover'),skip=$('#skip-intro');
+let shot=-1,viewTime=introLength;
+function caption(i){
+ const [title,detail]=[
+  [$('#back-step span').textContent,race()?'3 круга по '+Math.round(GarageArena.length)+' м':'Захват флага · 60 с'],
+  race()?['Эстакада','Подъём над причалом']:['Флаг','В центре мастерской'],
+  ['Соперники','']
+ ][i];
+ flyover.dataset.shot=String(i+1);
+ flyover.querySelector('small').textContent='0'+(i+1)+' / 03';
+ flyover.querySelector('strong').textContent=title;
+ const info=flyover.querySelector('.scene-detail');
+ info.textContent=detail;
+ if(i===2)playerColors.forEach((color,id)=>{
+   if(id===me())return;
+   const driver=document.createElement('span');
+   driver.style.setProperty('--paint',color);driver.textContent=pilot(id);
+   info.append(driver);
+ });
+}
+function lens(fov,farPlane,nearPlane=.09){
+ if(Math.abs(cam.fov-fov)<.01&&cam.far===farPlane&&cam.near===nearPlane)return;
+ cam.fov=fov;cam.far=farPlane;cam.near=nearPlane;cam.updateProjectionMatrix();
+}
+function director(dt,snap=false){
+ const guest=lobby?.net?.role==='guest';
+ // Interpolate between network updates without rewinding through a cut.
+ if(snap)viewTime=introLength;
+ const lag=guest?cap((performance.now()-roundStamp)*.001,0,.15):0;
+ viewTime=Math.min(viewTime,cd-lag);
+ if(mode!=='countdown'||viewTime<=settle){
+   if(shot!==-1){flyover.hidden=true;shot=-1;snap=true}
+   if(mode==='countdown')document.body.style.setProperty('--fade',cap(1-(settle-viewTime)/.46,0,1));
+   scene.fog=trackView.group.fog;
+   chase(dt,snap);return;
+ }
+ const elapsed=introLength-viewTime,i=Math.min(2,Math.floor(elapsed/shotTime));
+ const local=elapsed-i*shotTime,u=local/shotTime;
+ const t=reduceMotion ? .5 : u*(.5+u*(1.5-u));
+ const visibility=cap(Math.min(local/(i ? .42 : .68),(shotTime-local)/.32),0,1);
+ document.body.style.setProperty('--fade',1-visibility*visibility*(3-2*visibility));
+ flyover.hidden=false;skip.hidden=guest;
+ if(i!==shot||snap){shot=i;caption(i);A.fx('flyby')}
+ const narrow=cam.aspect<.86,aerial=i===0&&race();
+ if(aerial&&!trackView.haze){
+   trackView.haze=trackView.group.fog.clone();
+   trackView.haze.density=.00115;
+ }
+ scene.fog=aerial?trackView.haze:trackView.group.fog;
+ let rail=rails[level][i];
+ if(aerial&&narrow)rail=verticalPort;
+ if(i===2&&!race()&&me()!==3)rail=workshopRival;
+ const [from,to,focus,end]=rail;
+ const aim=point('introAim').set(lerp(focus[0],end[0],t),lerp(focus[1],end[1],t),lerp(focus[2],end[2],t));
+ cam.position.set(lerp(from[0],to[0],t),lerp(from[1],to[1],t),lerp(from[2],to[2],t));
+ if(i===2&&race())cam.position.z+=Math.sin(t*Math.PI)*(narrow?4:1.55);
+ // At altitude a longer near plane prevents the quay from flickering through the road.
+ if(aerial)lens(narrow?89:Math.max(62,85-15*cam.aspect),1000,10);
+ else lens((i===0?62:51)+(narrow?20:0),280);
+ cam.lookAt(aim);
+}
+skip.onclick=()=>{
+ if(mode!=='countdown'||lobby?.net?.role==='guest'||cd<=settle)return;
+ cd=settle;director(0,true);sendWorld();
+};
 function chase(dt,snap=false){
  const c=(lobby?.net?.role==='guest'&&easeCars[me()])||sim.cars[me()];
  camYaw+=ang(c.yaw-camYaw)*(snap?1:smooth(6.9,dt));
  const dx=Math.sin(camYaw),dz=Math.cos(camYaw),narrow=cam.aspect<.86;
+ const wide=reduceMotion?0:cap((Math.abs(c.speed)-10)*.35,0,7);
+ lens(lerp(cam.fov,(narrow?66:54)+wide,snap?1:smooth(4,dt)),280);
  const dist=(far?8.8:5.65)*(cam.aspect<.80?1.18:1)+cap(Math.abs(c.speed)*.05,0,.98);
  const shoulder=narrow?.27:1.04,tx=c.x-dx*dist+dz*shoulder,tz=c.z-dz*dist-dx*shoulder;
  camFloor=lerp(camFloor,Math.max(c.y,GarageArena.height(c.x,c.z,c.y)-.1),snap?1:smooth(7.5,dt));
@@ -666,7 +742,7 @@ try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCa
 if(fresh||p.phase!==mode){if(p.phase==='done'){if(fresh||mode!=='done')finish()}else if(p.phase==='paused'){modeTo('paused');A.enabled(false);clearInput();panel('hostpause','СЕТЕВОЙ ЗАЕЗД','Пауза у ведущего','<p class="dialog-text">Матч продолжится, когда вернётся ведущий.</p>',[['Выйти из комнаты',home,false]])}
 else {if(fresh||['hostpause','result'].includes(dialogContext))closePanel();modeTo(p.phase);A.enabled(p.phase==='play')}}
 cd=p.cd;if(p.phase==='countdown')startLights(cd);else if(p.phase==='play')startLights(-p.t);else $('#countdown').hidden=true;
-if(fresh){visualClock=p.t;updateModel(0);chase(1,true);updateUI();renderer.render(scene,cam)}const events=remoteEvents(p,fresh);if(p.phase==='play'||p.phase==='done')processEvents(events)}
+if(fresh){visualClock=p.t;updateModel(0);director(1,true);updateUI();renderer.render(scene,cam)}const events=remoteEvents(p,fresh);if(p.phase==='play'||p.phase==='done')processEvents(events)}
 catch(e){console.error(e);home();panel('error','СЕТЕВОЙ ЗАЕЗД','Не удалось открыть заезд','<p class="dialog-text">Проверь поддержку WebGL и попробуй войти снова.</p>',[['В гараж',closePanel,true]])}}
 function frame(ts){requestAnimationFrame(frame);let raw=Math.max(0,(ts-(last||ts))/1000);last=ts;if(!stageBuilt||document.hidden||!(mode==='play'||mode==='countdown'))return;
 const dt=cap(raw,0,.12),n=lobby?.net,guest=n?.role==='guest';visualClock+=dt;
@@ -676,7 +752,7 @@ if(mode==='play'){activeInput=modal.open?{}:(guest?inputs():simInput());if(guest
 else{const other=n?.inputs()||{};for(const [id,d] of Object.entries(other)){if(d.recover&&!remoteRecover[id])sim.recover(Number(id));remoteRecover[id]=d.recover}sim.step(dt,activeInput,other);const events=sim.events.splice(0);if(n?.role==='host')netEvents.push(...events);processEvents(events);if(sim.winner>=0)finish()}
 A.frame(sim.cars[me()],activeInput.throttle||0,sim.cars);skids.tick(sim.cars);for(let c of sim.cars){if(c.grounded&&Math.abs(c.speed)>4&&(c.surface==='gravel'||c.boosting)&&Math.random()<dt*12)fxBag.burst(c,1)}}
 if(n?.role==='host'){netClock+=dt;if(netClock>=.05||mode==='done')sendWorld()}
-updateModel(dt);chase(dt);fxBag.tick(dt);clockUI+=dt;if(clockUI>=.07){clockUI=0;updateUI()}if(visualClock>calloutUntil)$('#callout').classList.remove('show');cam.updateMatrixWorld();const minRatio=guest ? .65 : .8;
+updateModel(dt);director(dt);fxBag.tick(dt);clockUI+=dt;if(clockUI>=.07){clockUI=0;updateUI()}if(visualClock>calloutUntil)$('#callout').classList.remove('show');cam.updateMatrixWorld();const minRatio=guest ? .65 : .8;
  if(raw>(guest ? .036 : .048)&&raw<.8)perfSlow+=dt;
  else perfSlow=Math.max(0,perfSlow-dt*.24);
  if(perfSlow>2.7){
@@ -690,11 +766,11 @@ updateModel(dt);chase(dt);fxBag.tick(dt);clockUI+=dt;if(clockUI>=.07){clockUI=0;
  if(drawShadow>=(guest&&reduceGuestShadows?1/15:1/32)||mode==='countdown'){renderer.shadowMap.needsUpdate=true;drawShadow=0}renderer.render(scene,cam)}
 function keyboard(e,down){if((e.code==='Space'||e.code==='Enter')&&e.target.closest?.('.power-button'))return;if(e.type==='keydown'&&e.repeat&&['Escape','KeyP','KeyC','KeyR','KeyM'].includes(e.code))return;if(modal.open){if(down&&e.code==='KeyP'&&dialogContext==='pause'){e.preventDefault();resume()}return}if(e.code==='KeyM'&&down){A.init();mute(!muted);return}if(mode!=='play'&&mode!=='countdown')return;const handled=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyX','KeyF','ShiftLeft','ShiftRight','Escape','KeyP','KeyC','KeyR'];if(!handled.includes(e.code))return;e.preventDefault();const pressed=down&&!keys.has(e.code);if(down){keys.add(e.code);if(e.code==='Escape'||e.code==='KeyP')pauseGame();if(e.code==='KeyR')recover();if(e.code==='KeyC')toggleCamera()}else keys.delete(e.code);controlChanged(actions[e.code],pressed)}
 window.addEventListener('keydown',e=>keyboard(e,true));window.addEventListener('keyup',e=>keyboard(e,false));window.addEventListener('resize',resize);window.addEventListener('blur',()=>{clearInput();if(!lobby?.net)pauseGame();else lobby.net.sendInput({})});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(lobby?.net?.role!=='guest')pauseGame();else lobby.net.sendInput({})}});
-modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='help'){if(mode==='paused'||lobby?.net?.role==='guest'&&mode==='play')pausePanel();else closePanel()}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
+modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
 $('#sound').onclick=()=>{A.init();mute(!muted);$('#sound').blur()};if(!document.documentElement.requestFullscreen)$('#full').hidden=true;$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}$('#full').blur()};
 for(const b of document.querySelectorAll('[data-level]'))b.onclick=()=>selectLevel(b.dataset.level);
 $('#next-step').onclick=()=>menuStep(true);$('#back-step').onclick=()=>menuStep(false);
-$('#pause').onclick=pauseGame;$('#start').onclick=()=>{lobby.close();start()};$('#help').onclick=help;$('#touch-recover').onclick=recover;
+$('#pause').onclick=pauseGame;$('#start').onclick=()=>{lobby.close();start()};$('#touch-recover').onclick=recover;
 for(const button of document.querySelectorAll('[data-input]')){
  const action=button.dataset.input;
  button.addEventListener('pointerdown',e=>{

@@ -161,6 +161,7 @@
     if((quietUntil[k]||0)>t)return;
     quietUntil[k]=t+({hit:.085,land:.07,trapoil:.09,trapmine:.08,mine:.045,oil:.04,boost:.06}[k]||.018);
     switch(k){
+      case 'flyby':burst(160,740,1.4,.09,'lowpass',.8);note(90,49,1.2,'sine',.13);break;
       case 'count':note(448,432,.075,'sine',.22);break;
       case 'go':note(662,930,.18,'triangle',.24);break;
       case 'jump':
@@ -212,7 +213,7 @@
     }
   }
   function runVoice(v,speed,power,load,air,boost,dt,volume){
-    const s=clamp(speed/21,0,1);
+    const s=clamp(speed/29,0,1);
     const requested=clamp(.035+.79*s+.18*power+(air?.12*power:0)+(boost?.09:0),0,1.2);
     // Flywheel slows more gently during lift-off and overspeeds with the wheels unloaded.
     const rise=requested>v.rpm;v.rpm+=(requested-v.rpm)*(1-Math.exp(-dt/(rise?.13:.31)));
@@ -231,8 +232,8 @@
     if(!ac||!c||!active||muted||document.hidden)return;
     const t=ac.currentTime,dt=clamp(lastTime<0?.016:t-lastTime,.001,.1);
     lastTime=t;
-    const fwd=Number(c.speed)||0,speed=abs(fwd),s=clamp(speed/20,0,1),pwr=clamp(abs(Number(gas)||0),0,1);
-    const accel=clamp(abs(fwd-lastFwd)/Math.max(.009,dt)/20,0,1);
+    const fwd=Number(c.speed)||0,speed=abs(fwd),s=clamp(speed/28,0,1),pwr=clamp(abs(Number(gas)||0),0,1);
+    const accel=clamp(abs(fwd-lastFwd)/Math.max(.009,dt)/33,0,1);
     lastFwd=fwd;
     const load=c.grounded?clamp(.44*pwr+.41*accel+.34*pwr*(1-s),0,1):pwr*.13;
     runVoice(player,speed,pwr,load,!c.grounded,c.boosting,dt,1);

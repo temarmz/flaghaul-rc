@@ -261,7 +261,10 @@
         const cv=document.createElement('canvas');cv.width=512;cv.height=112;
         const c=cv.getContext('2d');c.fillStyle=face;c.fillRect(0,0,512,112);
         c.strokeStyle=ink;c.lineWidth=3;c.strokeRect(5,5,502,102);c.fillStyle=ink;c.textBaseline='middle';
-        c.textAlign='center';c.font='bold 69px Arial, sans-serif';c.fillText(message,256,59,480);
+        c.textAlign='center';c.font='bold 69px Arial, sans-serif';
+        const logo=document.querySelector('img.brand');
+        if(message==='FLAGHAUL RC'&&logo?.naturalWidth)c.drawImage(logo,26,18,460,76);
+        else c.fillText(message,256,59,480);
         const map=new T.CanvasTexture(cv);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
         signs.set(key,new T.MeshStandardMaterial({map,roughness:.7,side:T.DoubleSide}));
       }
@@ -269,6 +272,8 @@
     }
     const gantryFace=offset(p,0,-.4);
     sign('СТАРТ  /  ФИНИШ',gantryFace.x,6.52,gantryFace.z,12.4,1.28,yaw+Math.PI);
+    const reverseFace=offset(p,0,.4);
+    sign('FLAGHAUL RC',reverseFace.x,6.52,reverseFace.z,8.2,1.28,yaw,'#17201f','#ffda35');
     for(const rail of rails){
       const x=rail.x+rail.dx*.5,z=rail.z+rail.dz*.5,angle=Math.atan2(rail.dx,rail.dz),span=Math.sqrt(rail.squared);
       const entry=line[(rail.i+n-2)%n],exit=line[(rail.i+2)%n];
@@ -342,6 +347,15 @@
     for(const [x,z,count] of [[-10,-9,2],[4,-9,1],[-8,-15,2],[6,-15,2],[-46,30,1],[-60,29,2],[-54,34,1],[-50,-37,3],[-37,-34,2],[5,11,2],[12,-22,2]]){
       for(let k=0;k<count;k++)container(x,k*3.65,z,cargo[(count+k+2)%5]);
     }
+    // Loading bays beyond the start straight, visible on the approach from above.
+    for(let i=0;i<8;i++){
+      const z=-55+i*14;
+      for(const dz of [-5,5])part(106,0,z+dz,34,.04,.22,0xe3dbc1);
+      if(i===2||i===6)continue;
+      container(99,0,z,cargo[(i+2)%5]);
+      if(i%3===0)container(99,3.65,z,cargo[i%5]);
+      if(i%2===1)container(113,0,z,cargo[(i+4)%5]);
+    }
     // A real water edge behind the loading apron; the freighter's hull narrows at both ends.
     const slab=document.createElement('canvas');slab.width=slab.height=512;
     const pavement=slab.getContext('2d');pavement.drawImage(canvas,0,0,512,512);
@@ -357,9 +371,12 @@
     slabs.repeat.set(28,16);slabs.colorSpace=T.SRGBColorSpace;slabs.anisotropy=4;
     const apron=new T.Mesh(new T.PlaneGeometry(315,182),new T.MeshStandardMaterial({map:slabs,color:0xbbbab0,roughness:.93}));
     apron.rotation.x=-Math.PI/2;apron.position.set(0,-.055,-23);apron.receiveShadow=true;port.add(apron);
-    part(0,-.12,126,380,.24,116,0x4e8289);
+    // Carry the sea beyond the aerial camera's frustum, under the entire quay.
+    const sea=new T.Mesh(new T.PlaneGeometry(1500,1500),new T.MeshStandardMaterial({color:0x356475,roughness:.65}));
+    sea.rotation.x=-Math.PI/2;sea.position.y=-.14;sea.receiveShadow=true;port.add(sea);
+    part(0,-1,-23,315,1.72,182,0x6a7777);
     for(let i=0;i<114;i++){
-      const x=(i*67%222)-111,z=69+(i*29%96);
+      const x=(i*67%222)-111,z=69+((i*29+i*i*17)%97);
       part(x,.014,z,1.8+i%6,.018,.1+(i%4)*.06,i%3?0x729b9d:0xacc5bf,.08);
     }
     for(let x=-108;x<=108;x+=5){

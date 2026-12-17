@@ -15,8 +15,8 @@ window.GarageShowroom={
       $('#finish-name').textContent=role;
       // Compare with a fixed range for each stat. Values come from the physics profile.
       const stats=[
-        [speed,15,18.3,(speed*3.6).toFixed(1).replace('.',',')+' км/ч'],
-        [drive,12,25,drive.toFixed(1).replace('.',',')+' м/с²'],
+        [speed,21.5,25.5,(speed*3.6).toFixed(1).replace('.',',')+' км/ч'],
+        [drive,21,40,drive.toFixed(1).replace('.',',')+' м/с²'],
         [turn,0,1.25,Math.round(turn*80)+' / 100']
       ];
       document.querySelectorAll('.specs>div').forEach((row,k)=>{

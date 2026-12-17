@@ -72,6 +72,13 @@ async function run(){
     await tab.eval("document.querySelector('#next-step').click()");
     assert(await tab.eval("!document.querySelector('#car-step').hidden && document.querySelector('#start').offsetWidth>0"));
     await tab.eval("document.querySelector('#start').click()");
+    await tab.wait("!document.querySelector('#flyover').hidden",'workshop opening');
+    await tab.eval("document.querySelector('#pause').click()");
+    assert.equal(await tab.eval('document.body.dataset.mode'),'paused');
+    await tab.eval("document.querySelector('#dialog-actions .primary').click()");
+    await tab.wait("!document.querySelector('#flyover').hidden",'resumed opening');
+    await tab.eval("document.querySelector('#skip-intro').click()");
+    await tab.wait("document.querySelector('#flyover').hidden && !document.querySelector('#countdown').hidden",'skip retains start lights',3500);
     await tab.wait("document.body.dataset.mode==='play' && roomQA.sim?.cars.length===4",'solo race',45000);
     // Stable layout fixture: the holder is directly to the right of the chase camera.
     // Keep rendering and HUD updates live while the four truck positions stay fixed.
@@ -136,8 +143,8 @@ async function run(){
 
     await tab.send('Emulation.setTouchEmulationEnabled',{enabled:false});
     await viewport(tab,1280,720,false);
-    assert.equal(await tab.eval("document.querySelectorAll('.power-button kbd').length"),2);
-    assert.ok(await tab.eval("[...document.querySelectorAll('.power-button kbd')].every(k=>k.offsetWidth>0)"));
+    assert.equal(await tab.eval("document.querySelectorAll('.power-button kbd').length"),0);
+    assert.ok(await tab.eval("[...document.querySelectorAll('.power-button svg')].every(k=>k.getBoundingClientRect().width>0)"));
     // Compare the same eight-metre pursuit with the truck airborne. First
     // expose the cloth beside the cab, then put it behind the painted shell.
     await tab.eval(`{
