@@ -85,7 +85,29 @@ function panel(context,label,title,html,buttons){dialogContext=context;$('#dialo
  focus?.focus({preventScroll:true});
 }
 function closePanel(){if(modal.open)modal.close();dialogContext=''}
-function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':solo()?'Доедь до жёлтого флага. Газ и руль — стрелки или WASD. Прыжок — пробел, турбо — Shift, выстрел — F. Тормоз — X. К чекпоинту — R. После выстрела на пятом участке успей проехать в ворота за '+GarageArena.sprint.limit+' с.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
+const atticBestKey='attic-best-v2';
+const clock=t=>fmt(t)+'.'+String(Math.round(t*100)%100).padStart(2,'0');
+function confirmBestReset(best){
+ panel('reset-best','ПОД КРЫШЕЙ','Сбросить рекорд?',
+   '<p class="dialog-text">Время '+clock(best)+' удалится только в этом браузере. Текущий заезд продолжится с места паузы.</p>',
+   [['Отмена',pausePanel,true],['Сбросить',()=>{
+     // A faster finish in another tab must survive this confirmation.
+     try{
+       if(Number(store.get(atticBestKey,'0'))===best)localStorage.removeItem('garage-ctf.'+atticBestKey);
+     }catch{
+       panel('reset-best','ПОД КРЫШЕЙ','Не удалось сбросить рекорд','',[['Назад',pausePanel,true]]);
+       return;
+     }
+     pausePanel();
+   },false]]);
+}
+function pausePanel(){
+ const guest=lobby?.net?.role==='guest';
+ const best=solo()?Number(store.get(atticBestKey,'0')):0;
+ const record=best>0&&Number.isFinite(best)?'<div class="run-results"><p>Лучшее время <b>'+clock(best)+'</b><button type="button" class="minor" id="reset-best">Сбросить</button></p></div>':'';
+ panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':solo()?'Доедь до жёлтого флага. Газ и руль — стрелки или WASD. Прыжок — пробел, турбо — Shift, выстрел — F. Тормоз — X. К чекпоинту — R. После выстрела на пятом участке успей проехать в ворота за '+GarageArena.sprint.limit+' с.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>'+record,[['Продолжить',resume,true],['В гараж',home,false]]);
+ if(record)$('#reset-best').onclick=()=>confirmBestReset(best);
+}
 function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
 function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
 function home(){lobby?.close();closePanel();modeTo('menu');menuStep(false);clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true}
@@ -859,9 +881,8 @@ function updateTarget(){
 function finishRun(){
  A.enabled(false);clearInput();modeTo('done');
  const time=Math.round(sim.clearTime*100)/100;
- const key='attic-best-v2',best=Number(store.get(key,'0')),record=!best||time<best;
+ const key=atticBestKey,best=Number(store.get(key,'0')),record=!best||time<best;
  if(record)store.set(key,String(time));
- const clock=t=>fmt(t)+'.'+String(Math.round(t*100)%100).padStart(2,'0');
  const report=[['Чекпоинты','7 / 7'],['Падения',sim.falls],['До ворот',clock(sim.sprintTime)],['Опоздания',sim.timeouts],['Время',clock(time)],['Лучшее время',clock(record?time:best)]];
  panel('result','ПОД КРЫШЕЙ',!sim.falls&&!sim.timeouts?'Без падений!':record&&best?'Новый рекорд!':'Флаг твой!',
    '<div class="run-results">'+report.map(([label,value])=>'<p>'+label+'<b>'+value+'</b></p>').join('')+'</div>',
@@ -1038,7 +1059,7 @@ if(visualClock>calloutUntil)$('#callout').classList.remove('show');cam.updateMat
  if(drawShadow>=(guest&&reduceGuestShadows?1/15:1/32)||mode==='countdown'){renderer.shadowMap.needsUpdate=true;drawShadow=0}renderer.render(scene,cam)}
 function keyboard(e,down){if((e.code==='Space'||e.code==='Enter')&&e.target.closest?.('.power-button'))return;if(e.type==='keydown'&&e.repeat&&['Escape','KeyP','KeyC','KeyR','KeyM'].includes(e.code))return;if(modal.open){if(down&&e.code==='KeyP'&&dialogContext==='pause'){e.preventDefault();resume()}return}if(e.code==='KeyM'&&down){A.init();mute(!muted);return}if(mode!=='play'&&mode!=='countdown')return;const handled=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyX','KeyF','ShiftLeft','ShiftRight','Escape','KeyP','KeyC','KeyR'];if(!handled.includes(e.code))return;e.preventDefault();const pressed=down&&!keys.has(e.code);if(down){keys.add(e.code);if(e.code==='Escape'||e.code==='KeyP')pauseGame();if(e.code==='KeyR')recover();if(e.code==='KeyC')toggleCamera()}else keys.delete(e.code);controlChanged(actions[e.code],pressed)}
 window.addEventListener('keydown',e=>keyboard(e,true));window.addEventListener('keyup',e=>keyboard(e,false));window.addEventListener('resize',resize);window.addEventListener('blur',()=>{clearInput();if(!lobby?.net)pauseGame();else lobby.net.sendInput({})});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(lobby?.net?.role!=='guest')pauseGame();else lobby.net.sendInput({})}});
-modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
+modal.addEventListener('cancel',e=>{e.preventDefault();if(dialogContext==='graphics-lost')return;if(dialogContext==='network'){lobby.close();closePanel()}else if(dialogContext==='hostpause'){}else if(dialogContext==='reset-best')pausePanel();else if(dialogContext==='pause')resume();else if(dialogContext==='result')home();else closePanel()});
 $('#sound').onclick=()=>{A.init();mute(!muted);$('#sound').blur()};if(!document.documentElement.requestFullscreen)$('#full').hidden=true;$('#full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}$('#full').blur()};
 for(const b of document.querySelectorAll('[data-level]'))b.onclick=()=>selectLevel(b.dataset.level);
 $('#next-step').onclick=()=>menuStep(true);$('#back-step').onclick=()=>menuStep(false);
