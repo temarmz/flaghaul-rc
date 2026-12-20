@@ -43,3 +43,19 @@ test('private room, four fixed slots, snapshots, validated controller input, sho
 test('rejects invalid codes and incomplete pasted invitations without starting a room',async()=>{
   const n=GarageNet.create();await assert.rejects(n.join('DROP'),/8/);await assert.rejects(n.answerOffer('GL4.helloworld'),/полный текст/);assert.equal(n.role,'none');
 });
+test('pool room carries an authoritative moving ball alongside the four trucks',async t=>{
+  require(appDir+'pool.js');require(appDir+'sim.js');
+  const sim=GarageSim.create(GaragePool);
+  const host=GarageNet.create(),frames=[],guest=GarageNet.create({onSnapshot:s=>frames.push(s)});
+  t.after(()=>{guest.close();host.close();});
+  await host.host();await guest.join(host.room);await tick();
+  Object.assign(sim.cars[1],{x:-56,z:0,y:4,vx:-20,yaw:-Math.PI/2});
+  guest.sendInput({throttle:1});await tick();
+  sim.step(.16,{},host.inputs());
+  assert.ok(sim.ball.vx<0);
+  assert.ok(host.broadcast({kind:'race6',level:'pool',cars:sim.cars,ball:sim.ball,t:sim.time}));
+  await tick();
+  assert.equal(frames[0].level,'pool');
+  assert.equal(frames[0].cars.length,4);
+  assert.deepEqual(frames[0].ball,sim.ball);
+});

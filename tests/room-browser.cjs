@@ -157,8 +157,8 @@ async function run(){
   const bin=chooseChrome(),{server,url}=await serve(),tabs=[];
   try{
     const host=new Tab('host',bin);tabs.push(host);const guest=new Tab('guest',bin);tabs.push(guest);
-    const circuit=process.argv.includes('--circuit');
-    await Promise.all([host.open(url,circuit?'circuit':'flag'),guest.open(url.replace('127.0.0.1','localhost'),'flag',circuit?3:0)]);console.log('READY host and guest isolated lobbies');
+    const circuit=process.argv.includes('--circuit'),pool=process.argv.includes('--pool');
+    await Promise.all([host.open(url,circuit?'circuit':pool?'pool':'flag'),guest.open(url.replace('127.0.0.1','localhost'),'flag',circuit?3:0)]);console.log('READY host and guest isolated lobbies');
     const offer=await host.eval('roomQA.net.makeOffer()'),answer=await guest.eval('roomQA.net.answerOffer('+JSON.stringify(offer)+')');
     await host.eval('roomQA.net.acceptAnswer('+JSON.stringify(answer)+').then(()=>true)');
     try{await Promise.all([host.wait("roomQA.net.count===2 && roomQA.net.slot===0",'host + guest'),guest.wait("roomQA.net.count===2 && roomQA.net.slot===1",'guest slot')]);}catch(e){const diag=await Promise.all(tabs.map(t=>t.rtcState().catch(err=>err.message)));throw Error(e.message+'; ICE (host,guest): '+JSON.stringify(diag));}
@@ -183,6 +183,19 @@ async function run(){
       const coords='roomQA.sim.pickups.slice(0,1).map(p=>[p.x,p.y,p.z])';
       assert.deepEqual(await host.eval(coords),await guest.eval(coords));
       console.log('PASS guest adopts host circuit, sees lap standings and receives checkpoint progress');
+      return;
+    }
+    if(pool){
+      await guest.wait("document.body.dataset.course==='pool' && !!roomQA.sim.ball",'guest loads pool');
+      await host.eval(`(()=>{
+        const s=roomQA.sim,c=s.cars[1];
+        Object.assign(c,{x:-56,z:0,y:4,vx:-19,vz:0,yaw:-Math.PI/2});
+        return true;
+      })()`);
+      await Promise.all(tabs.map(t=>t.wait("Math.abs(roomQA.sim.ball.spinZ)>.3",'kick visible on both clients')));
+      await Promise.all(tabs.map(t=>t.wait("roomQA.sim.scores.some(s=>s>1)",'pool flag time')));
+      for(const t of tabs)assert.deepEqual(t.errors,[]);
+      console.log('PASS pool selection, shared ball and timed capture');
       return;
     }
     console.log('PASS both tabs rendered the live game');

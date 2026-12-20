@@ -52,6 +52,16 @@
       if(!b.grounded) car.y+=b.vy*extra;
       return car;
     }
+    // Sample the beach ball on the same timeline as the other three trucks.
+    function ball(){
+      if(phase!=='play')return null;
+      const i=packets.findIndex(p=>p.world.t>=cursor);
+      if(i<=0)return (i===0?packets[0]:packets.at(-1))?.world.ball;
+      const a=packets[i-1].world,b=packets[i].world,f=(cursor-a.t)/(b.t-a.t);
+      const point={};
+      for(const field of ['x','y','z','spinX','spinZ'])point[field]=linear(a.ball[field],b.ball[field],f);
+      return point;
+    }
     function frame(sim,id,input,time,dt) {
       const latest=packets.at(-1);
       if(!latest || phase!=='play') return sim.cars;
@@ -78,7 +88,7 @@
       cars[id]=shown;
       return cars;
     }
-    return {receive,frame};
+    return {receive,frame,ball};
   }
   window.GarageGuestMotion={create};
 })();

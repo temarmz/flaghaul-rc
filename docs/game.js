@@ -1,18 +1,21 @@
 (()=>{'use strict';
 const $=s=>document.querySelector(s), A=window.GarageAudio;
-const arenas={flag:window.GarageArena,circuit:window.GarageCircuit};
+const arenas={flag:window.GarageArena,pool:window.GaragePool,attic:window.GarageAttic,circuit:window.GarageCircuit};
 let level='flag',GarageArena=arenas.flag,trackView;
 const courseCache=new Map();
 const shotTime=4.2,settle=3.65,introLength=settle+3*shotTime;
+function solo(){return level==='attic'}
 function race(){return GarageArena===arenas.circuit;}
 function selectLevel(name){
  level=name;
  document.body.dataset.course=name;
- const label=name==='circuit'?'Портовое кольцо':'Мастерская';
+ $('#online').hidden=solo();
+ $('#touch-recover').setAttribute('aria-label',solo()?'К чекпоинту':'Вернуть на колёса');
+ const label=$('[data-level='+name+'] b').textContent;
  $('#back-step span').textContent=label;
  $('#back-step').setAttribute('aria-label','Назад к выбору уровня. '+label);
  $('#stage').setAttribute('aria-label',label);
- $('#map').setAttribute('aria-label',name==='circuit'?'Карта гонки, машин и предметов':'Радар машин, флага, ловушек и предметов');
+ $('#map').setAttribute('aria-label',solo()?'Маршрут и следующий чекпоинт':name==='circuit'?'Карта гонки, машин и предметов':'Радар машин, флага, ловушек и предметов');
  for(const b of document.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',String(b.dataset.level===name));
 }
 function menuStep(car){
@@ -23,6 +26,7 @@ function menuStep(car){
 }
 function loadCourse(){
  GarageArena=arenas[level];
+ A.course(level);
  let view=courseCache.get(level);
  if(view===trackView&&view)return;
  if(trackView)scene.remove(trackView.group);
@@ -30,11 +34,11 @@ function loadCourse(){
    const group=new THREE.Scene();
    const environment=GarageArena.build(THREE,group);
    view={group,environment,traps:GarageHazards.create(THREE,group,GarageArena),items:GaragePowerups.create(THREE,group,GarageArena),
-     sim:GarageSim.create(GarageArena),radar:makeRadarFloor()};
+     sim:solo()?GarageArena.createRun():GarageSim.create(GarageArena),radar:makeRadarFloor()};
    courseCache.set(level,view);
  }
  trackView=view;scene.add(view.group);scene.background=view.group.background;scene.fog=view.group.fog;
- $('#positions').setAttribute('aria-label',race()?'Порядок и круг гонщиков':'Суммарное время с флагом');
+ $('#positions').setAttribute('aria-label',solo()?'Чекпоинты и падения':race()?'Порядок и круг гонщиков':'Суммарное время с флагом');
  trapVisual=view.traps;powerVisual=view.items;sim=view.sim;radarFloor=view.radar;
 }
 function startLights(remaining){
@@ -81,7 +85,7 @@ function panel(context,label,title,html,buttons){dialogContext=context;$('#dialo
  focus?.focus({preventScroll:true});
 }
 function closePanel(){if(modal.open)modal.close();dialogContext=''}
-function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
+function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':solo()?'Доедь до жёлтого флага. Газ и руль — стрелки или WASD. Прыжок — пробел, турбо — Shift, выстрел — F. Тормоз — X. Вернуться к чекпоинту — R.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
 function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
 function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
 function home(){lobby?.close();closePanel();modeTo('menu');menuStep(false);clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true}
@@ -108,7 +112,7 @@ const showroom=GarageShowroom.create(choices,livery,index=>{
 function makeEnvironment(T){let el=document.createElement('canvas');el.width=256;el.height=128;let c=el.getContext('2d'),g=c.createLinearGradient(0,0,0,128);g.addColorStop(0,'#a49e8c');g.addColorStop(.38,'#dccaaa');g.addColorStop(.53,'#797467');g.addColorStop(.74,'#908777');g.addColorStop(1,'#968e80');c.fillStyle=g;c.fillRect(0,0,256,128);c.fillStyle='#ffefd5';for(let x of [22,49,76,103])c.fillRect(x,27,21,30);c.fillStyle='#4a4b41';c.fillRect(139,44,58,18);let tex=new T.CanvasTexture(el);tex.colorSpace=T.SRGBColorSpace;tex.mapping=T.EquirectangularReflectionMapping;const pm=new T.PMREMGenerator(renderer);const rt=pm.fromEquirectangular(tex);scene.environment=rt.texture;pm.dispose();tex.dispose();scene.userData.envTarget=rt}
 function createFX(T){
  const N=120,geo=new T.BufferGeometry(),velocity=new Float32Array(N*3),life=new Float32Array(N);
- const palette={dust:0,mine:1,oil:2};
+ const palette={dust:0,mine:1,oil:2,carve:3};
  function attribute(name,dimension){
    const data=new Float32Array(N*dimension);
    geo.setAttribute(name,new T.BufferAttribute(data,dimension).setUsage(T.DynamicDrawUsage));
@@ -124,6 +128,7 @@ function createFX(T){
      void main(){float r=length(gl_PointCoord-.5)*2.;
        vec3 color=vec3(.71,.64,.49);float edge=.05;
        if(style>.5){edge=.56;color=style<1.5?mix(vec3(1.,.98,.70),vec3(1.,.36,.06),r):mix(vec3(.50,.40,.48),vec3(.15,.105,.15),r);}
+       if(style>2.5)color=vec3(.15,1.,.92);
        gl_FragColor=vec4(color,(1.-smoothstep(edge,1.,r))*opacity);}`
  });
  const mesh=new T.Points(geo,mat);mesh.frustumCulled=false;scene.add(mesh);let cursor=0;
@@ -232,6 +237,7 @@ function graphicsLost(event){
 function resize(){if(!stageBuilt)return;renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/Math.max(1,innerHeight);cam.fov=cam.aspect<.86?66:54;cam.updateProjectionMatrix();fxBag.resize()}
 function makeCars(ids=GarageSim.lineup(livery,lobby?.net?.models)){
  // A guest may pick the same model as the host. Share geometry, never moving parts.
+ if(solo())ids=ids.slice(0,1);
  if(!fleet)fleet=choices.map(()=>[]);
  for(const v of visuals)scene.remove(v.group);
  const used=[0,0,0,0];
@@ -248,20 +254,51 @@ function makeCars(ids=GarageSim.lineup(livery,lobby?.net?.models)){
  recentHits=[];hitSequence=0;lastSeenHit=0;joinedAt=-1;
 }
 function start(){if(loading||lobby?.net?.role==='guest')return;closePanel();clearInput();A.init();A.mute(muted);loading=true;document.body.classList.add('launching');$('#start').disabled=true;$('#start').lastChild.textContent=' ВЫЕЗЖАЕМ…';requestAnimationFrame(()=>setTimeout(()=>{try{buildStage();makeCars();skids.reset();round++;netClock=0;netEvents=[];remoteRecover={};easeCars=[];cd=introLength;cdLast=-1;visualClock=0;calloutUntil=0;clockUI=0;$('#callout').classList.remove('show');$('#countdown').hidden=false;$('#target').hidden=true;modeTo('countdown');startLights(cd);updateModel(0);director(1,true);updateUI();drawRadar();renderer.render(scene,cam);last=performance.now();sendWorld()}catch(e){console.error(e);modeTo('menu');panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Для заезда нужен WebGL. Открой игру в браузере с включённым аппаратным ускорением и попробуй снова.</p>',[['Понятно',closePanel,true]])}finally{document.body.classList.remove('launching');loading=false;$('#start').disabled=false;$('#start').lastChild.textContent='ОДИНОЧНЫЙ ЗАЕЗД'}},20))}
-function updateModel(dt){trackView.environment.userData.animate?.(visualClock);
+let drawnBall;
+function updateModel(dt){
  const charge=guardRemaining()/GarageSim.rules.protection;trapVisual.update(sim.hazards,visualClock);const guest=lobby?.net?.role==='guest';
  if(guest)easeCars=guestMotion.frame(sim,me(),activeInput,performance.now(),dt);
+ drawnBall=guest&&sim.ball?guestMotion.ball()||sim.ball:sim.ball;
+ if(solo())trackView.environment.userData.animate(visualClock,sim,mode==='countdown'&&cd>introLength-shotTime);
+ else trackView.environment.userData.animate?.(visualClock,drawnBall);
  powerVisual.update(sim.pickups,sim.shots,visualClock,guest?easeCars:sim.cars);
- for(let i=0;i<4;i++){const draw=guest?easeCars[i]:sim.cars[i];
+ for(let i=0;i<visuals.length;i++){const draw=guest?easeCars[i]:sim.cars[i];
  GarageTrucks.update(visuals[i],draw,dt,visualClock,sim.owner===i,charge)}
  updateWheelContacts(visuals);
- flag.visible=!race()&&sim.owner<0;if(flag.visible){flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
+ flag.visible=!race()&&sim.owner<0;if(flag.visible){flag.scale.setScalar(solo()?2.45:1);flag.rotation.y=solo()?Math.PI/2:0;flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
 const vec={};
 function point(n){return vec[n]||(vec[n]=new THREE.Vector3())}
 // Keep the sight line from the bed to the camera inside the same passage.
 function clearCameraBoom(car, pivot, eye){
  const arena=GarageArena, reach=Math.hypot(eye.x-pivot.x,eye.z-pivot.z);
  const steps=Math.max(1,Math.ceil(reach/.42));
+ if(arena.bank){
+   // Keep enough distance to see the truck even when reversing into the
+   // terrace rail. The camera can look over the rail from the apron.
+   const clip=arena.railContact(eye.x,eye.z,eye.y,.42);
+   if(clip){
+     eye.y=Math.max(eye.y,arena.deck+4.3);
+     const excess=Math.max(0,clip.depth-3.5);
+     eye.x+=clip.nx*excess;eye.z+=clip.nz*excess;
+   }
+   let limit=Infinity;
+   for(let i=1;i<=steps;i++){
+     const t=i/steps,x=lerp(pivot.x,eye.x,t),z=lerp(pivot.z,eye.z,t);
+     let top=arena.height(x,z,car.y)+.65;
+     if(arena.railContact(x,z,0,.45))top=Math.max(top,arena.deck+2.35);
+     for(const o of arena.obstacles)if(Math.hypot(x-o.x,z-o.z)<o.r)top=Math.max(top,o.base+o.h+.45);
+     eye.y=Math.max(eye.y,Math.min(pivot.y+reach*1.35,pivot.y+(top-pivot.y)/t));
+     const roof=arena.ceiling(x,z,car.y);
+     if(roof<Infinity){
+       if(roof<=pivot.y+.35||top>roof-.4){
+         eye.lerp(pivot,1-(i-1)/steps);break;
+       }
+       limit=Math.min(limit,pivot.y+(roof-.35-pivot.y)/t);
+     }
+   }
+   eye.y=Math.min(eye.y,limit);
+   return;
+ }
  const onDeck=arena.surface(car.x,car.z,car.y)==='wood' && car.y>=arena.height(car.x,car.z)-.8;
  if(!onDeck){
    // The eye may be outside the far portal even while its sight line crosses the roof.
@@ -283,6 +320,16 @@ function clearCameraBoom(car, pivot, eye){
 }
 // Each move has its own camera rail and focus rail. Both follow the host clock.
 const rails={
+ attic:[
+  [[-20,133,44],[-5,116,31],[-6,0,10],[-5,0,8]],
+  [[-17,8,45],[3,7,43],[17,0,38],[32,0,39]],
+  [[17,7,-34],[43,5,-36],[40,2,-48],[63,1,-48]]
+ ],
+ pool:[
+  [[-10,140,38],[8,115,30],[-2,1,6],[3,2,4]],
+  [[91,22,9],[64,20,4],[48,11,0],[32,7,0]],
+  [[-7,2.1,-11],[-1,1.75,-9],[0,1.2,-15],[0,1.1,-15]]
+ ],
  circuit:[
   [[48,197,-158],[-32,166,-131],[0,0,-18],[0,0,-10]],
   [[110,13,35],[98,14,57],[91,7,67],[63,9.5,76]],
@@ -300,9 +347,13 @@ const verticalPort=[[115,287,15],[96,245,-18],[0,0,0],[-5,0,0]];
 const flyover=$('#flyover'),skip=$('#skip-intro');
 let shot=-1,viewTime=introLength;
 function caption(i){
- const [title,detail]=[
+ const [title,detail]=solo()?[
+  ['Под крышей','7 чекпоинтов · один пикап'],
+  ['Над люком','Включи турбо на бирюзовых стрелках'],
+  ['Последний мост','Остановись в круге с флагом']
+ ][i]:[
   [$('#back-step span').textContent,race()?'3 круга по '+Math.round(GarageArena.length)+' м':'Захват флага · 60 с'],
-  race()?['Эстакада','Подъём над причалом']:['Флаг','В центре мастерской'],
+  level==='pool'?['Прыжок с доски','Пролети сквозь кольцо · +2 турбо']:race()?['Эстакада','Подъём над причалом']:['Флаг','В центре мастерской'],
   ['Соперники','']
  ][i];
  flyover.dataset.shot=String(i+1);
@@ -310,7 +361,7 @@ function caption(i){
  flyover.querySelector('strong').textContent=title;
  const info=flyover.querySelector('.scene-detail');
  info.textContent=detail;
- if(i===2)playerColors.forEach((color,id)=>{
+ if(i===2&&!solo())playerColors.forEach((color,id)=>{
    if(id===me())return;
    const driver=document.createElement('span');
    driver.style.setProperty('--paint',color);driver.textContent=pilot(id);
@@ -333,6 +384,7 @@ function director(dt,snap=false){
    scene.fog=trackView.group.fog;
    chase(dt,snap);return;
  }
+ if(level==='pool')trackView.environment.userData.clearView();
  const elapsed=introLength-viewTime,i=Math.min(2,Math.floor(elapsed/shotTime));
  const local=elapsed-i*shotTime,u=local/shotTime;
  const t=reduceMotion ? .5 : u*(.5+u*(1.5-u));
@@ -340,7 +392,7 @@ function director(dt,snap=false){
  document.body.style.setProperty('--fade',1-visibility*visibility*(3-2*visibility));
  flyover.hidden=false;skip.hidden=guest;
  if(i!==shot||snap){shot=i;caption(i);A.fx('flyby')}
- const narrow=cam.aspect<.86,aerial=i===0&&race();
+ const narrow=cam.aspect<.86,aerial=i===0&&(race()||solo());
  if(aerial&&!trackView.haze){
    trackView.haze=trackView.group.fog.clone();
    trackView.haze.density=.00115;
@@ -348,13 +400,18 @@ function director(dt,snap=false){
  scene.fog=aerial?trackView.haze:trackView.group.fog;
  let rail=rails[level][i];
  if(aerial&&narrow)rail=verticalPort;
- if(i===2&&!race()&&me()!==3)rail=workshopRival;
+ if(solo()&&narrow&&i===0)rail=[[-76,196,9],[-61,170,-4],[-5,1,0],[-7,1,0]];
+ if(i===2&&level==='flag'&&me()!==3)rail=workshopRival;
+ if(level==='pool'&&i===0&&narrow)rail=[[-60,166,6],[-50,131,-4],[-12,0,0],[-8,1,0]];
+ if(level==='pool'&&i===2&&me()===1)rail=[[7,3,12],[-4,1.9,9],[0,1,15],[0,1,15]];
  const [from,to,focus,end]=rail;
  const aim=point('introAim').set(lerp(focus[0],end[0],t),lerp(focus[1],end[1],t),lerp(focus[2],end[2],t));
  cam.position.set(lerp(from[0],to[0],t),lerp(from[1],to[1],t),lerp(from[2],to[2],t));
  if(i===2&&race())cam.position.z+=Math.sin(t*Math.PI)*(narrow?4:1.55);
  // At altitude a longer near plane prevents the quay from flickering through the road.
- if(aerial)lens(narrow?89:Math.max(62,85-15*cam.aspect),1000,10);
+ if(solo()&&i===0)lens(narrow?cap(81+(.46-cam.aspect)*70,66,95):cap(65+(1.65-cam.aspect)*42,65,98),360,2);
+ else if(aerial)lens(narrow?89:Math.max(62,85-15*cam.aspect),1000,10);
+ else if(level==='pool'&&i===0)lens(narrow?82:cap(62+42*(1.68-cam.aspect),62,94),410,3);
  else lens((i===0?62:51)+(narrow?20:0),280);
  cam.lookAt(aim);
 }
@@ -362,30 +419,118 @@ skip.onclick=()=>{
  if(mode!=='countdown'||lobby?.net?.role==='guest'||cd<=settle)return;
  cd=settle;director(0,true);sendWorld();
 };
+let shotBlend=0;
 function chase(dt,snap=false){
+ if(solo()){
+   const c=sim.cars[0],portrait=cam.aspect<.86;
+   camYaw+=ang(c.yaw-camYaw)*(snap?1:smooth(10,dt));
+   const dx=Math.sin(camYaw),dz=Math.cos(camYaw),speed=Math.abs(c.speed);
+   const dist=(far?10:7.25)+(portrait?1.15:0)+speed*.064;
+   camFloor=lerp(camFloor,Math.max(0,c.y),snap?1:smooth(8,dt));
+   const aim=point('aim').set(c.x+dx*3.1,camFloor*.63+.58,c.z+dz*3.1);
+   const eye=point('eye').set(c.x-dx*dist,(far?9.5:6.25)+camFloor+.036*speed,c.z-dz*dist);
+   // Show both possible exits during the one-shot decision, even in portrait.
+   const choosing=sim.checkpoint===5&&(c.cannonReady||sim.shots.length>0)&&c.z>=28;
+   shotBlend=lerp(shotBlend,Number(choosing),snap?1:smooth(5.5,dt));
+   const cameraFov=(portrait?70:58)+(reduceMotion?0:speed*.16);
+   if(shotBlend>.001){
+     const fov=cap(2*Math.atan(.68/cam.aspect)*180/Math.PI,57,99);
+     const zoom=cap(1.22/cam.aspect,1,1.58);
+     const focus=49+cap((c.x-49)*.53,-8,8);
+     aim.lerp(point('choiceTarget').set(focus,0,35),shotBlend);
+     eye.lerp(point('choiceEye').set(focus,13*zoom,36+14*zoom),shotBlend);
+     lens(lerp(cameraFov,fov,shotBlend),320);
+   }else lens(cameraFov,320);
+   cam.position.copy(eye);cam.lookAt(aim);return;
+ }
  const c=(lobby?.net?.role==='guest'&&easeCars[me()])||sim.cars[me()];
  camYaw+=ang(c.yaw-camYaw)*(snap?1:smooth(6.9,dt));
  const dx=Math.sin(camYaw),dz=Math.cos(camYaw),narrow=cam.aspect<.86;
+ const pool=!!GarageArena.bank;
  const wide=reduceMotion?0:cap((Math.abs(c.speed)-10)*.35,0,7);
- lens(lerp(cam.fov,(narrow?66:54)+wide,snap?1:smooth(4,dt)),280);
- const dist=(far?8.8:5.65)*(cam.aspect<.80?1.18:1)+cap(Math.abs(c.speed)*.05,0,.98);
+ lens(lerp(cam.fov,(narrow?66:pool?57:54)+wide,snap?1:smooth(4,dt)),280);
+ const dist=(far?8.8:pool?6.45:5.65)*(cam.aspect<.80?1.18:1)+cap(Math.abs(c.speed)*.05,0,.98);
  const shoulder=narrow?.27:1.04,tx=c.x-dx*dist+dz*shoulder,tz=c.z-dz*dist-dx*shoulder;
  camFloor=lerp(camFloor,Math.max(c.y,GarageArena.height(c.x,c.z,c.y)-.1),snap?1:smooth(7.5,dt));
- const high=camFloor+(far?5:3.34)+Math.abs(c.speed)*.012;
- const eye=point('eye').set(tx,Math.max(high,GarageArena.height(tx,tz,c.y)+.72),tz);
+ const diving=pool&&c.x>=GarageArena.hoop.x&&c.x<=GarageArena.board.start&&
+   Math.abs(c.z)<7&&c.y>GarageArena.board.top-1.6&&dx<-.45;
+ const high=camFloor+(far?5:pool?3.54:3.34)+Math.abs(c.speed)*.012+(diving?1.34:0);
+ const eye=point('eye').set(tx,Math.max(high,GarageArena.height(tx,tz,c.y)+(pool?3.35:.72)),tz);
  const pivot=point('pivot').set(c.x,c.y+1.2,c.z);
  if(!snap && cam.position.distanceToSquared(pivot)<4*dist*dist)eye.lerp(cam.position,1-smooth(6.6,dt));
  clearCameraBoom(c,pivot,eye);
+ if(pool)trackView.environment.userData.clearView(pivot,eye);
  cam.position.copy(eye);
- const grade=GarageArena.slope?.(c.x,c.z,dx,dz)||0;
- camGrade=lerp(camGrade,grade,snap?1:smooth(8,dt));
- cam.lookAt(point('aim').set(c.x+dx*2.15-dz*.25,camFloor+.75+camGrade*4,c.z+dz*2.15+dx*.25));
+ const grade=GarageArena.slope?.(c.x,c.z,dx,dz,c.y)||0;
+ camGrade=lerp(camGrade,diving?-.14:pool?cap(grade,-.25,.16):grade,snap?1:smooth(8,dt));
+ // Keep a falling truck above the bottom HUD while the boom catches up.
+ const focusY=pool?Math.min(camFloor,c.y+.48):camFloor;
+ cam.lookAt(point('aim').set(c.x+dx*2.15-dz*.25,focusY+(pool?1.67:.75)+camGrade*4,c.z+dz*2.15+dx*.25));
 }
 const radarXY=c=>[(GarageArena.bounds.x-c.x)/(2*GarageArena.bounds.x)*232,(GarageArena.bounds.z-c.z)/(2*GarageArena.bounds.z)*178];
+function atticRadar(c){
+ const course=GarageArena;
+ c.fillStyle='#192425';c.fillRect(0,0,232,178);
+ c.save();c.translate(116,89);c.scale(116/course.bounds.x,89/course.bounds.z);
+ for(const r of course.roads){
+   c.lineWidth=r.width;c.lineJoin='round';
+   c.strokeStyle=r.type==='balance'?'#f7b237':r.type==='ramp'?'#38dcc9':r.type==='bridge'?'#af84ce':'#a48b6b';
+   c.beginPath();r.points.forEach(([x,z],i)=>i?c.lineTo(x,z):c.moveTo(x,z));c.stroke();
+ }
+ c.fillStyle='#cfb792';
+ for(const p of course.pads)c.fillRect(p.x-p.w/2,p.z-p.d/2,p.w,p.d);
+ c.restore();
+}
+function drawRun(){
+ mctx.drawImage(radarFloor,0,0);mctx.save();
+ mctx.translate(116,89);mctx.scale(116/GarageArena.bounds.x,89/GarageArena.bounds.z);
+ const c=sim.cars[0];
+ for(const p of GarageArena.checkpoints){
+   const next=p.id===sim.checkpoint+1;
+   mctx.fillStyle=p.id===8?'#ffd336':next?'#63ffde':p.id<=sim.checkpoint?'#ffcf42':'#384441';
+   mctx.beginPath();mctx.arc(p.x,p.z,next?4.6:2.5,0,2*Math.PI);mctx.fill();
+   if(next){mctx.strokeStyle='#152e2d';mctx.lineWidth=1.5;mctx.stroke();}
+ }
+ mctx.translate(c.x,c.z);mctx.rotate(-c.yaw);
+ mctx.beginPath();mctx.moveTo(0,7);mctx.lineTo(-4.3,-4.5);mctx.lineTo(0,-3);mctx.lineTo(4.3,-4.5);mctx.closePath();
+ mctx.strokeStyle='#101b1a';mctx.lineWidth=1.35;mctx.fillStyle='#fff';mctx.fill();mctx.stroke();mctx.restore();
+}
 function makeRadarFloor(){
  const s=document.createElement('canvas');s.width=232;s.height=178;
  const c=s.getContext('2d'),arena=GarageArena,b=arena.bounds,kx=s.width/(2*b.x),kz=s.height/(2*b.z);
+ if(solo()){atticRadar(c);return s;}
  c.fillStyle='#34423d';c.fillRect(0,0,s.width,s.height);
+ if(arena.bank){
+   for(let v=0;v<s.height;v++)for(let u=0;u<s.width;u++){
+     const x=b.x-(u+.5)/kx,z=b.z-(v+.5)/kz,r=arena.radius(x,z);
+     c.fillStyle=arena.railContact(x,z,0,0)?'#111e20':
+       r>22?'#695e47':r>20.5?'#e7d8b7':r>10?'#2d7c89':'#164b57';
+     c.fillRect(u,v,1,1);
+   }
+   for(const [x,side] of arena.exits){
+     const z=arena.contour(x,side*27)[1],u=(b.x-x)*kx,v=(b.z-z)*kz;
+     c.strokeStyle='#ffefad';c.lineWidth=1.5;c.beginPath();c.moveTo(u-3,v);c.lineTo(u,v-3*side);c.lineTo(u+3,v);c.stroke();
+   }
+   const board=arena.board;
+   c.fillStyle='#25bfae';c.fillRect((b.x-board.start)*kx,(b.z-board.half)*kz,(board.start-board.tip)*kx,board.half*2*kz);
+   c.fillStyle='#fff4c0';
+   for(let x=board.tip+5;x<board.start;x+=10){
+     const u=(b.x-x)*kx;c.beginPath();c.moveTo(u,84);c.lineTo(u+5,89);c.lineTo(u,94);c.fill();
+   }
+   c.strokeStyle='#ffcb31';c.lineWidth=3;
+   c.beginPath();c.ellipse(...radarXY({x:arena.hoop.x,z:0}),3,arena.hoop.r*kz,0,0,Math.PI*2);c.stroke();
+   for(const r of arena.ramps){
+     c.save();c.translate(...radarXY(r));c.scale(-r.dir*kx/1.55,kz/2.6);
+     c.fillStyle='#cc9559';c.fillRect(-14,-14,22,28);
+     c.beginPath();c.moveTo(-7,-8);c.lineTo(1,0);c.lineTo(-7,8);c.strokeStyle='#fff0c7';c.lineWidth=2;c.stroke();c.restore();
+   }
+   for(const o of arena.obstacles){
+     c.beginPath();c.ellipse(...radarXY(o),o.r*kx*.8,o.r*kz*.8,0,0,Math.PI*2);
+     c.strokeStyle=o.kind==='island'?'#86b75d':o.kind==='duck'?'#ffc630':'#ff8750';
+     c.lineWidth=o.r>3?4:2;c.stroke();
+   }
+   return s;
+ }
  const earth=['#637165','#78836c','#8b8d72','#a09b7d'];
  for(let v=0;v<s.height;v+=2)for(let u=0;u<s.width;u+=2){
    const x=b.x-(u+1)/kx,z=b.z-(v+1)/kz,surface=arena.surface(x,z);
@@ -422,6 +567,7 @@ function makeRadarFloor(){
  return s;
 }
 function drawRadar(){
+ if(solo())return drawRun();
  mctx.drawImage(radarFloor,0,0);
  // World positions follow the map scale. Symbols keep their size in CSS pixels.
  const unit=map.width/(map.clientWidth||map.width);
@@ -434,6 +580,9 @@ function drawRadar(){
    mctx.beginPath();
  }
  mctx.save();
+ if(sim.ball){
+   symbolAt(sim.ball);mctx.arc(0,0,3.3,0,Math.PI*2);mctx.fillStyle='#ffedb9';mctx.fill();mctx.stroke();
+ }
  for(const item of sim.pickups||[]){
    if(item.cooldown>0)continue;
    symbolAt(item);
@@ -491,11 +640,37 @@ function setCharge(button,count,label){
  }
  if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
 }
+function runHud(car){
+ const stage=GarageArena.checkpoints[sim.checkpoint],n=stage.id;
+ const board='<section><strong>'+stage.title+'</strong><span>'+n+' / 7</span></section>'+
+   '<progress max="7" value="'+n+'"></progress><small>'+fmt(sim.time)+' · Падения '+sim.falls+'</small>';
+ if(board!==boardKey){$('#positions').innerHTML=board;boardKey=board;}
+ const touchMode=matchMedia('(pointer:coarse),(max-width:580px)').matches;
+ let tip=stage.hint;
+ if(n===0&&!touchMode)tip='WASD или стрелки · X тормоз · R возврат';
+ if(n===2||n===6)tip=(n===6&&car.z> -22?'На повороте налево · ':'')+(touchMode?'Прыжок у белой полосы':'Пробел у белой полосы');
+ if(n===4)tip=car.boosting||!car.grounded?'Держи прямо!':!car.boostCharges?'Вернись к чекпоинту за турбо':(touchMode?'Турбо':'Shift')+' на бирюзовых стрелках';
+ if(n===5){
+   if(sim.opened.bridge&&sim.opened.wall)tip='Оба пути открыты';
+   else if(car.cannonReady&&car.aimTarget!==-1)tip='Рулём выбери цель · '+(touchMode?'Пушка':'F')+' — '+(car.aimTarget?'мост':'щит');
+   else if(sim.opened.wall)tip=car.z<26?'Объедь стеллажи по стрелкам':'Слева открыт объезд';
+   else if(sim.opened.bridge)tip=sim.bridge<1?'Дождись моста':car.z<27?'Держи прямо':'Справа открыт узкий мост';
+ }
+ if(n===7){
+   if(sim.balance===1)tip='Затормози в круге с флагом'+(touchMode?'':' · X');
+   else if(car.x>39)tip='Сдай назад до жёлтой рамки';
+   else tip='Тормози в жёлтой рамке до зелёного света'+(touchMode?'':' · X');
+ }
+ $('#run-tip').textContent=tip;
+ $('#target').hidden=true;if(cannonSight)cannonSight.visible=false;
+ drawRadar();
+}
 function updateUI(){
  const car=sim.cars[me()],charges=car.boostCharges||0,armed=!!car.cannonReady,locked=armed&&car.aimTarget>=0;
  setCharge(boostButton,charges,'Ускорение, зарядов '+charges+' из 3');
  setCharge(fireButton,Number(armed),armed?(locked?'Пушка, цель захвачена':'Пушка заряжена'):'Пушка, нет заряда');
  fireButton.classList.toggle('locked',locked);
+ if(solo())return runHud(car);
  for(const [key,field,name] of [['mine','mineCd','Мина'],['oil','oilCd','Масло']]){
    const cd=Math.ceil(car[field]),button=$('[data-input='+key+']'),remaining=cd>0?cd+' с':'';
    if(button.dataset.cooldown!==remaining){
@@ -607,8 +782,27 @@ function updateTarget(){
  const stacked=GarageArena.height(goal.x,goal.z)-GarageArena.height(goal.x,goal.z,0)>2;
  const otherLevel=stacked&&Math.abs(goal.y-player.y)>2.25;
  const near=!off&&range<11&&!otherLevel;
+ let covered=false;
+ if(GarageArena.bank&&!off){
+   const dx=goal.x-cam.position.x,dz=goal.z-cam.position.z;
+   const blocked=(o,r,top)=>{
+     const t=((o.x-cam.position.x)*dx+(o.z-cam.position.z)*dz)/(dx*dx+dz*dz||1);
+     return t>0&&t<1&&lerp(cam.position.y,goal.y+2.55,t)<top&&
+       Math.hypot(cam.position.x+dx*t-o.x,cam.position.z+dz*t-o.z)<r;
+   };
+   covered=GarageArena.obstacles.some(o=>blocked(o,o.r,o.base+o.h))||blocked(drawnBall,GarageArena.ballRadius,drawnBall.y+GarageArena.ballRadius);
+   // A carrier can disappear behind the lip or under the cantilever without
+   // leaving the screen. Keep the direction marker in those cases as well.
+   const steps=Math.ceil(Math.hypot(dx,dz)/1.5);
+   for(let i=1;i<steps&&!covered;i++){
+     const t=i/steps,x=cam.position.x+t*dx,z=cam.position.z+t*dz;
+     const y=lerp(cam.position.y,goal.y+2.55,t);
+     covered=y<GarageArena.height(x,z,0)||
+       (GarageArena.onBoard(x,z)&&Math.abs(y-GarageArena.boardY(x)+.27)<.68);
+   }
+ }
  const aboveShell=near?occludedFlagTop(p):null;
- if(!off&&!otherLevel&&aboveShell===null){el.hidden=true;return;}
+ if(!off&&!otherLevel&&!covered&&aboveShell===null){el.hidden=true;return;}
  el.hidden=false;
  let x,y,angle=Math.PI/2;
  if(off){
@@ -624,17 +818,46 @@ function updateTarget(){
  el.style.left=safe.x+'px';el.style.top=safe.y+'px';
  el.firstElementChild.style.transform='rotate('+angle+'rad)';
 }
-function finish(){if(sim.winner<0)return;A.enabled(false);clearInput();modeTo('done');const won=sim.winner===me(),guest=lobby?.net?.role==='guest';const top=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t);
- const html='<p class="dialog-text">'+(race()?(won?'Ты первым прошёл все три круга.':'Твоё место — '+(top.findIndex(e=>e.i===me())+1)+' из 4.'):won?'Ты набрал минуту с флагом. Кубок гаража твой!':pilot(sim.winner)+' набрал минуту с флагом.')+'</p><p class="dash-cap">'+(race()?'ИТОГОВЫЕ МЕСТА':'СУММАРНОЕ ВРЕМЯ С ФЛАГОМ')+'</p><ol class="result-list">'+top.map((e,rank)=>'<li class="'+(e.i===me()?'local':'')+'"><i style="background:'+playerColors[e.i]+'"></i><span>'+pilot(e.i)+'</span><b>'+(race()?(rank+1)+' место':fmt(e.t))+'</b></li>').join('')+'</ol>'+(guest?'<p class="net-small">Можно дождаться следующего заезда ведущего.</p>':'');panel('result',$('#back-step span').textContent,won?'Победа!':'Финиш',html,guest?[['В гараж',home,true]]:[['Ещё заезд',start,true],['В гараж',home,false]])}
+function finishRun(){
+ A.enabled(false);clearInput();modeTo('done');
+ const time=Math.round(sim.clearTime*100)/100;
+ const key='attic-best-v1',best=Number(store.get(key,'0')),record=!best||time<best;
+ if(record)store.set(key,String(time));
+ const clock=t=>fmt(t)+'.'+String(Math.round(t*100)%100).padStart(2,'0');
+ const report=[['Чекпоинты','7 / 7'],['Падения',sim.falls],['Время',clock(time)],['Лучшее время',clock(record?time:best)]];
+ panel('result','ПОД КРЫШЕЙ',!sim.falls?'Без падений!':record&&best?'Новый рекорд!':'Флаг твой!',
+   '<div class="run-results">'+report.map(([label,value])=>'<p>'+label+'<b>'+value+'</b></p>').join('')+'</div>',
+   [['Ещё заезд',start,true],['В гараж',home,false]]);
+}
+function finish(){if(sim.winner<0)return;if(solo())return finishRun();A.enabled(false);clearInput();modeTo('done');const won=sim.winner===me(),guest=lobby?.net?.role==='guest';const top=sim.scores.map((t,i)=>({t,i})).sort((a,b)=>b.t-a.t);
+ const html='<p class="dialog-text">'+(race()?(won?'Ты первым прошёл все три круга.':'Твоё место — '+(top.findIndex(e=>e.i===me())+1)+' из 4.'):won?(level==='pool'?'Минута с флагом! Бассейн твой.':'Ты набрал минуту с флагом. Кубок гаража твой!'):pilot(sim.winner)+' набрал минуту с флагом.')+'</p><p class="dash-cap">'+(race()?'ИТОГОВЫЕ МЕСТА':'СУММАРНОЕ ВРЕМЯ С ФЛАГОМ')+'</p><ol class="result-list">'+top.map((e,rank)=>'<li class="'+(e.i===me()?'local':'')+'"><i style="background:'+playerColors[e.i]+'"></i><span>'+pilot(e.i)+'</span><b>'+(race()?(rank+1)+' место':fmt(e.t))+'</b></li>').join('')+'</ol>'+(guest?'<p class="net-small">Можно дождаться следующего заезда ведущего.</p>':'');panel('result',$('#back-step span').textContent,won?'Победа!':'Финиш',html,guest?[['В гараж',home,true]]:[['Ещё заезд',start,true],['В гараж',home,false]])}
 function processEvents(events=sim.events.splice(0)){for(const e of events){const c=sim.cars[e.car];if(!c)continue;const local=e.car===me()||e.from===me(),close=Math.hypot(c.x-sim.cars[me()].x,c.z-sim.cars[me()].z)<11;
+ if(solo()){
+   if(e.type==='checkpoint'){A.fx('hoop');fxBag.burst(c,22,'carve');announce('Чекпоинт '+e.number+' / 7',1.25);}
+   if(e.type==='retry'){skids.reset();chase(1,true);announce('На старте участка',.8);}
+   if(e.type==='fall')A.fx('drop');
+   if(e.type==='wall'||e.type==='bridge'){A.fx('hit',1);announce(e.type==='wall'?'Проход открыт!':'Мост опускается',1.1);}
+   if(e.type==='balanced'){A.fx('hoop');announce('Мост открыт!',.95);}
+   if(e.type==='aim'||e.type==='blocked')announce(c.cannonReady?'Поверни к фиолетовой цели':sim.opened.bridge?'Дождись моста справа':'Открыт левый проход',1.3);
+   if(e.type==='lineup')announce('Развернись к трамплину',1.3);
+ }
  if((e.type==='capture'||e.type==='steal')&&(local||e.type==='capture'))A.fx(e.type);
+ if(e.type==='hoop'){
+   fxBag.burst(c,28,'carve');
+   if(e.car===me()){A.fx('hoop');announce(e.strength?'Кольцо · +'+e.strength+' турбо':'Точно в кольцо!',1.4);}
+ }
+ if(e.type==='carve'){
+   fxBag.burst(c,16,'carve');
+   if(e.car===me()){A.fx('pickupBoost');announce('Вираж · +1 турбо',1.25);}
+ }
+ if(e.type==='bounce'&&(local||close))A.fx('bounce',e.strength*(local?1:.5));
  if(e.type==='drop')A.fx('drop');
  if(e.type==='pickup'&&local)A.fx(e.item==='boost'?'pickupBoost':'pickupCannon');
  if(e.type==='boost'&&(local||close))A.fx('boost',local?1:.4);
  if(e.type==='fire'&&(local||close))A.fx('fire',local?1:.5);
- if(race()&&e.type==='fire'&&e.from===me())announce(pilot(e.car)+' стреляет!',.95);
+ if((race()||level==='pool')&&e.type==='fire'&&e.from===me())announce(pilot(e.car)+' стреляет!',.95);
  if(e.type==='shotHit'){
-   if(race()&&e.car===me())announceImpact(e);
+   if((race()||level==='pool')&&e.car===me())announceImpact(e);
    GarageTrucks.impact(visuals[e.car],'trapoil');
    if(local||close){A.fx('shotHit',local?1:.55);fxBag.burst(c,16,'oil');}
  }
@@ -653,7 +876,7 @@ function inputs(){
  return {
    throttle:Number(has('KeyW','ArrowUp','gas'))-Number(has('KeyS','ArrowDown','back')),
    steer:Number(has('KeyA','ArrowLeft','left'))-Number(has('KeyD','ArrowRight','right')),
-   mine:has('KeyQ','mine'),oil:has('KeyE','oil'),jump:has('Space','jump'),brake:has('KeyX'),
+   mine:has('KeyQ','mine'),oil:has('KeyE','oil'),jump:has('Space','jump'),brake:has('KeyX','brake'),
    boostUse:has('ShiftLeft','ShiftRight','boostUse'),fire:has('KeyF','fire')
  };
 }
@@ -670,7 +893,7 @@ function controlChanged(action,pressed){
  if(lobby?.net?.role==='guest')lobby.net.sendInput(inputs());
  else if(pressed&&action)presses.add(action);
 }
-function recover(){if(mode!=='play')return;if(lobby?.net?.role==='guest'){netRecover=true;lobby.net.sendInput({...inputs(),recover:true});return}if(sim.recover(0)){chase(1,true);announce('Пикап на колёсах',1)}else if(sim.owner===0)announce('С флагом возврат недоступен',1.2)}
+function recover(){if(mode!=='play')return;if(lobby?.net?.role==='guest'){netRecover=true;lobby.net.sendInput({...inputs(),recover:true});return}if(sim.recover(0)){if(solo())return;chase(1,true);announce('Пикап на колёсах',1)}else if(sim.owner===0)announce('С флагом возврат недоступен',1.2)}
 function toggleCamera(){far=!far;store.set('camera',far?'1':'0');announce(far?'Камера: дальняя':'Камера: ближняя',1)}
 // Relays can replace a pending snapshot with a newer one. Keep recent trap hits
 // in that snapshot so a driver still sees the cause when a flag disappears.
@@ -679,7 +902,7 @@ function outboundEvents(){
  recentHits=recentHits.filter(e=>sim.time-e.hitAt<1.6);
  const replay=recentHits.slice(0,55-next.length);
  for(const e of next){
-   if(!['trapmine','trapoil','shotHit','fire','pickup','boost'].includes(e.type))continue;
+   if(!['trapmine','trapoil','shotHit','fire','pickup','boost','carve','hoop'].includes(e.type))continue;
    e.hitSequence=++hitSequence;e.hitAt=sim.time;recentHits.push(e);
  }
  return replay.concat(next);
@@ -711,14 +934,15 @@ function sendWorld(){
  const hazards=sim.hazards.map(h=>({id:h.id,type:h.type,x:q(h.x),y:q(h.y),z:q(h.z),owner:h.owner,armed:h.armed,life:q(h.life)}));
  const shots=sim.shots.map(s=>({id:s.id,owner:s.owner,target:s.target,x:q(s.x),y:q(s.y),z:q(s.z),yaw:q(s.yaw),pitch:q(s.pitch),life:q(s.life)}));
  n.broadcast({kind:'race6',level,passed:sim.cars.map(c=>c.gatesPassed),round,phase:mode,cd:q(Math.max(0,cd)),t:q(sim.time),paint:livery,models:sim.models,owner:sim.owner,winner:sim.winner,
-   scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,
+   scores:race()?sim.scores.map(t=>Math.round(t*1e6)/1e6):sim.scores.map(q),protection:q(sim.protection),flag:{...sim.flag},cars,hazards,shots,ball:sim.ball,
    pickupTimers:sim.pickups.map(p=>q(p.cooldown)),pickupSlots:sim.pickups.map(p=>p.slot||0),events:outboundEvents()});
  netClock=0;
 }
 function validWorld(p){
- if(!p||!Object.hasOwn(arenas,p.level))return false;
+ if(!p||p.level==='attic'||!Object.hasOwn(arenas,p.level))return false;
  const GarageArena=arenas[p.level];
  const point=v=>v&&num(v.x,-GarageArena.bounds.x-4,GarageArena.bounds.x+4)&&num(v.z,-GarageArena.bounds.z-4,GarageArena.bounds.z+4)&&num(v.y,-10,100);
+ if(GarageArena.createBall&&(!point(p.ball)||!['spinX','spinZ','vx','vy','vz'].every(k=>Number.isFinite(p.ball[k]))))return false;
  return p&&p.kind==='race6'&&Array.isArray(p.passed)&&p.passed.length===4&&p.passed.every(n=>Number.isInteger(n)&&num(n,0,(GarageArena.gates?.length||0)*3))&&Number.isSafeInteger(p.round)&&p.round>0&&['countdown','play','paused','done'].includes(p.phase)
    &&num(p.cd,0,introLength)&&num(p.t,0,1e8)&&Array.isArray(p.models)&&p.models.length===4&&p.models.every(i=>Number.isInteger(i)&&num(i,0,3))&&index(p.owner)&&index(p.winner)&&num(p.protection,0,2.1)&&point(p.flag)
    &&Array.isArray(p.scores)&&p.scores.length===4&&p.scores.every(n=>num(n,0,60.01))
@@ -735,7 +959,7 @@ function validWorld(p){
    &&Array.isArray(p.events)&&p.events.length<=55;
 }
 function receiveWorld(p){if(dialogContext==='graphics-lost'||lobby?.net?.role!=='guest'||!validWorld(p)||p.round<lastNet)return;const fresh=p.round!==lastNet;
-try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.models);skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{
+try{if(fresh){selectLevel(p.level);lobby.hide();closePanel();buildStage();makeCars(p.models);skids.reset();easeCars=[];lastNet=p.round;calloutUntil=0;$('#callout').classList.remove('show');cdLast=-1;boardKey='';clearInput()}roundStamp=performance.now();guestMotion.receive(p,roundStamp,lobby.net.appliedAt,fresh);sim.owner=p.owner;sim.winner=p.winner;sim.time=p.t;sim.scores.splice(0,4,...p.scores);sim.hold=p.owner<0?0:p.scores[p.owner];sim.protection=p.protection;Object.assign(sim.flag,p.flag);if(sim.ball)sim.ball=p.ball;sim.hazards=p.hazards;sim.shots=p.shots;sim.pickups.forEach((v,i)=>{
   v.cooldown=p.pickupTimers[i];
   if(v.spots){v.slot=p.pickupSlots[i];Object.assign(v,v.spots[v.slot]);}
 });for(let i=0;i<4;i++){const c=p.cars[i],dest=sim.cars[i];for(const k of carFields)dest[k]=c[k];for(const k of dynamicFields)if(Number.isFinite(c[k]))dest[k]=c[k];dest.gatesPassed=p.passed[i];dest.wheelY=c.wheelY;dest.surface=c.surface;dest.grounded=c.grounded;dest.boosting=c.boosting;dest.boostCharges=c.boostCharges;dest.cannonReady=c.cannonReady;dest.aimTarget=c.aimTarget;dest.turretYaw=c.turretYaw}
@@ -792,5 +1016,10 @@ for(const button of document.querySelectorAll('[data-input]')){
 function warmRoom(){if(stageBuilt||mode!=='menu')return;try{buildStage();makeCars();updateModel(0);chase(1,true);renderer.shadowMap.needsUpdate=true;renderer.render(scene,cam)}catch(e){home();panel('error','ЗАПУСК ГАРАЖА','Не удалось открыть 3D','<p class="dialog-text">Открой игру в браузере с включённым WebGL.</p>',[['В гараж',closePanel,true]])}}
 lobby=GarageLobby.create({model:()=>livery,panel,dismiss:closePanel,start,warm:warmRoom,snapshot:receiveWorld,isRace:()=>mode!=='menu',lost(msg){if(dialogContext==='graphics-lost')return;home();panel('netlost','КАНАЛ ЗАКРЫТ','Связь прервалась','<p class="dialog-text"></p>',[['К сетевой игре',()=>lobby.open(),true],['В гараж',closePanel,false]]);$('#dialog-body p').textContent=msg},unavailable(){panel('error','СЕТЕВОЙ ЗАЕЗД','Нет сетевого модуля','<p>Открой полную версию игры.</p>',[['В гараж',closePanel,true]])}});
 document.addEventListener('pointerdown',()=>{if(dialogContext==='network')A.init()});document.addEventListener('keydown',e=>{if(dialogContext==='network'&&e.key==='Enter')A.init()});
-$('#online').onclick=()=>{A.init();lobby.open()};selectLevel(level);modeTo('menu');requestAnimationFrame(frame);const invitation=new URLSearchParams(location.hash.slice(1)).get('room');if(invitation){lobby.open(invitation.slice(0,80))}
+$('#online').onclick=()=>{A.init();lobby.open()};
+const invitation=new URLSearchParams(location.hash.slice(1)).get('room');
+const requestedLevel=new URLSearchParams(location.search).get('level');
+selectLevel(!invitation&&Object.hasOwn(arenas,requestedLevel)?requestedLevel:level);
+modeTo('menu');requestAnimationFrame(frame);
+if(invitation)lobby.open(invitation.slice(0,80));
 })();

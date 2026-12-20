@@ -38,7 +38,7 @@ async function run(){
       }
     };
     const dialog=['#dialog-title','#dialog-body','#dialog-actions'];
-    for(const course of ['flag','circuit']){
+    for(const course of ['flag','pool','attic','circuit']){
       await click('[data-level='+course+']');
       await check(course,['.topbar','h1','.level-picker','#next-step']);
       assert(await tab.eval("document.title==='Flaghaul RC' && !document.querySelector('#help,#instructions,kbd') && getComputedStyle(document.querySelector('h1')).backgroundImage.includes('flaghaul.svg')"));

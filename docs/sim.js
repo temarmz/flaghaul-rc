@@ -61,6 +61,7 @@
         return {...p,...p.spots[slot],slot,cooldown:1.5+p.id*.8};
       }));
       round++;
+      if(arena.createBall)sim.ball=arena.createBall();
       sim.flag.x=arena.spawn?arena.spawn.x:0;sim.flag.z=arena.spawn?arena.spawn.z:0;
       sim.flag.y=floor(sim.flag.x,sim.flag.z,0);
       nextAttack.fill(0);contacts.fill(-10); debt=0;nextHazard=nextShot=1;humanMask=1;held.fill(0);queued.fill(0);
@@ -79,7 +80,15 @@
     function drop(c,from) {
       if(sim.owner!==c.id||sim.protection>0)return;
       sim.owner=-1;sim.hold=0;sim.protection=0;
-      sim.flag.x=c.x;sim.flag.z=c.z;sim.flag.y=floor(c.x,c.z,c.y);c.repick=RULES.repick;event('drop',c.id,from);
+      sim.flag.x=c.x;sim.flag.z=c.z;
+      // A dropped flag must stay reachable even if a jump ends over an inflatable.
+      for(const o of obstacles)if(arena.bank){
+        const dx=c.x-o.x,dz=c.z-o.z,d=Math.hypot(dx,dz);
+        if(d<o.r+1.5){
+          sim.flag.x=o.x+(d?dx/d:1)*(o.r+1.5);sim.flag.z=o.z+(d?dz/d:0)*(o.r+1.5);
+        }
+      }
+      sim.flag.y=floor(sim.flag.x,sim.flag.z,c.y);c.repick=RULES.repick;event('drop',c.id,from);
     }
     function deploy(c,type) {
       const cd=type==='mine'?'mineCd':'oilCd';
@@ -438,7 +447,10 @@
       if(arena.gates){
         ({tx,tz,targetSpeed,attackBoost,hop}=circuitPlan(c));
       }else if(owner===id) {
-        const rx=bx*.73, rz=bz*.72;
+        // Switch between a short line inside the coves and a wider escape
+        // over the lip so chasers can intercept the next crossing.
+        const arc=arena.bank?Math.sin(t*.47+id*2):0;
+        const rx=arena.bank?62+14*arc:bx*.73, rz=arena.bank?34+11*arc:bz*.72;
         const theta=Math.hypot(c.x,c.z)>2.6 ? Math.atan2(c.z/rz,c.x/rx) : c.evadePhase;
         c.evadePhase=theta;
         const ahead=theta+c.evadeDir*(.62 + .035*id);
@@ -476,6 +488,9 @@
           (id===2 || Math.sin(t*.6+id)>0.6);
         if(hop)c.aiJump=4.8+id*.8;
         targetSpeed=15+id*.5-rank*.27;avoid=.73;
+        // The long sides of the pool let the carrier chain boosts. On a
+        // clear straight, use more throttle until the pursuer is in range.
+        if(arena.bank)targetSpeed+=clamp((dist-6)*.36,0,6.5);
       }
       // Pick up useful equipment along the route without abandoning a close tackle.
       let detour=null;
@@ -495,6 +510,10 @@
         const waypoint=crossingWaypoint(c,detour||(owner===id?null:(owner<0?sim.flag:sim.cars[owner])));
         if(waypoint){tx=waypoint.x;tz=waypoint.z;targetSpeed=7.2;hop=false;}
       }
+      const upper=arena.route?.(c,owner<0?sim.flag:owner===id?null:sim.cars[owner]);
+      if(upper){tx=upper.x;tz=upper.z;targetSpeed=10;hop=false;}
+      const bypass=arena.detour?.(c,tx,tz);
+      if(bypass){tx=bypass.x;tz=bypass.z;hop=false;}
       let dx=tx-c.x,dz=tz-c.z; dist=Math.hypot(dx,dz)||.001;dx/=dist;dz/=dist;
       // Local steering around solid props; ramps remain intentional driveable routes.
       for(const o of obstacles){
@@ -548,7 +567,7 @@
       const bodyP=Math.sin(ps),bodyR=Math.sin(rs);
       // Damp suspension travel relative to the moving contact patch. A truck
       // following a descent has negative world vy even at constant compression.
-      const roadVy=arena.slope?.(c.x,c.z,c.vx,c.vz)||0;
+      const roadVy=arena.slope?.(c.x,c.z,c.vx,c.vz,c.y)||0;
       for(let i=0;i<4;i++){
         const wx=c.x+LX[i]*lx+LZ[i]*fx,wz=c.z+LX[i]*lz+LZ[i]*fz;
         const base=c.y+LX[i]*bodyR+LZ[i]*bodyP,h=floor(wx,wz,base),d=h-base;
@@ -576,7 +595,7 @@
       c.surface=surf(c.x,c.z,c.y);
       const grip=(c.surface==='gravel'? .74:c.surface==='wood'?.91:c.surface==='rubber'?1.09:1);
       const forwardBefore=fwd;
-      const grade=arena.slope?.(c.x,c.z,fx,fz)||0;
+      const grade=arena.slope?.(c.x,c.z,fx,fz,c.y)||0;
       const pursuit=pursuitPower(c);
       const cap=(c.boosting?31:model.speed+pursuit)-grade*5;
       let driveForce=throttle>=0?throttle*(c.boosting?54:model.drive+pursuit*1.6):throttle*(fwd>1?42:12);
@@ -589,6 +608,10 @@
       if(Math.abs(throttle)<.03&&c.grounded)fwd=decay(fwd,0,.37,dt);
       const pace=clamp((Math.abs(fwd)-10)/14,0,1);
       const lateral=(brake?2.45:(9.1+4*pace)*model.turn)*grip*c.grip*groundBlend + .045;
+      if(arena.bank&&groundBlend){
+        // Gravity pulls slow trucks off the banking, fast ones can carve across it.
+        side-=G*arena.slope(c.x,c.z,lx,lz,c.y)*groundBlend*dt;
+      }
       side=decay(side,0,lateral,dt);
       c.vx=fx*fwd+lx*side;c.vz=fz*fwd+lz*side;
       const steerResponse=model.turn*(1+.36*pace)*(1.03+1.43/(1+Math.abs(fwd)*.085)) * (brake?1.38:1);
@@ -628,6 +651,7 @@
           c.vy=Math.min(0,c.vy);
         }
       }
+      if(arena.launch?.(c,oldX,oldZ))event('jump',c.id,-1,.86);
       const hh=floor(c.x,c.z,oldY);
       // Chassis skid plate is the last line of support at hard crests.
       if(c.y<hh-.42){c.y=hh-.42;c.vy=Math.max(0,c.vy);}
@@ -645,12 +669,12 @@
       if(!fromRail&&arena.railContact?.(x,z,c.y-.03,.95))return false;
       c.x=x;c.z=z;return true;
     }
-    function sceneryImpact(c,nx,nz,penetration,fromRail=false){
+    function sceneryImpact(c,nx,nz,penetration,fromRail=false,restitution=.31){
       if(penetration>0)trySeparate(c,nx*penetration,nz*penetration,fromRail);
       const vn=c.vx*nx+c.vz*nz;
       if(vn>=0)return;
-      c.vx-=1.31*vn*nx;c.vz-=1.31*vn*nz;
-      if(vn< -3&&c.impactDelay<=0){event('hit',c.id,-1,Math.min(1,-vn/14));c.impactDelay=.37;}
+      c.vx-=(1+restitution)*vn*nx;c.vz-=(1+restitution)*vn*nz;
+      if(vn< -3&&c.impactDelay<=0){event(restitution>.5?'bounce':'hit',c.id,-1,Math.min(1,-vn/14));c.impactDelay=.37;}
       c.yawV+=clamp((nx*Math.cos(c.yaw)-nz*Math.sin(c.yaw))*(-vn)*.11,-1.2,1.2);
       c.grip=.73;
     }
@@ -661,7 +685,17 @@
       for(const o of obstacles){
         const dx=c.x-o.x,dz=c.z-o.z,min=o.r+.92,d2=dx*dx+dz*dz;
         if(d2>=min*min || (Number.isFinite(o.h)&&c.y>floor(o.x,o.z,-Infinity)+o.h+.03))continue;
-        const d=Math.sqrt(d2);sceneryImpact(c,d?dx/d:1,d?dz/d:0,min-d);
+        if(o.kind==='float'&&c.y>=o.base+o.h-.32&&c.vy<0){
+          // A glancing bounce carries on. A vertical landing rolls off the rim.
+          if(Math.hypot(c.vx,c.vz)<4){
+            const d=Math.sqrt(d2);
+            c.vx=d?dx*6/d:6;c.vz=d?dz*6/d:0;
+          }
+          c.y=o.base+o.h+.05;c.vy=Math.max(6,-c.vy*.78);c.grounded=false;
+          if(!c.impactDelay){event('bounce',c.id,-1,.85);c.impactDelay=.37;}
+          continue;
+        }
+        const d=Math.sqrt(d2);sceneryImpact(c,d?dx/d:1,d?dz/d:0,min-d,false,o.restitution);
       }
       if(arena.railContact){
         const contact=arena.railContact(c.x,c.z,c.y-.03,.96);
@@ -746,8 +780,11 @@
           action=Object.assign({},actions[c.id],{jumpPress:!!(bits&1),mine:!!(bits&2),oil:!!(bits&4),boostUse:!!(bits&8),fire:!!(bits&16)});
         }else action=bot(c,H);
         if(arena.gates){previousPosition[c.id*2]=c.x;previousPosition[c.id*2+1]=c.z;}
-        drive(c,action,H);if(action.fire)firing|=1<<c.id;
+        drive(c,action,H);
+        arena.trick?.(c,H,event,RULES.maxBoost);
+        if(action.fire)firing|=1<<c.id;
       }
+      if(sim.ball)arena.moveBall(sim.ball,sim.cars,H,event);
       hazards(H);
       advanceShots(H);
       for(let i=0;i<4;i++)for(let j=i+1;j<4;j++)collide(sim.cars[i],sim.cars[j]);

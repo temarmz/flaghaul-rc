@@ -4,7 +4,10 @@
   let ac,mix,bus,road,slide,noise,player,muted=false,active=false,lastTime=-1;
   let lastFwd=0,roughTime=0;
   let music,guitar,transport=null,nextBeat=0,beat=0;
-  const eighth=60/152/2;
+  let summer=false,eighth=60/152/2;
+  function course(level){
+    summer=level==='pool';eighth=30/(summer?126:152);beat=0;
+  }
   const roots=[40,40,43,38,40,45,43,38];
   const riff=[[0,2,3,5,6],[0,2,4,5,7],[0,3,4,6],[0,2,4,7]];
   const neighbours=new Map(),quietUntil=Object.create(null),ZERO=.0001;
@@ -108,7 +111,33 @@
     o.connect(g);o.onended=()=>{o.disconnect();g.disconnect();};
     o.start(t);o.stop(t+length+.01);
   }
+  // Syncopated mallets and muted offbeat guitar over a two-bar bass figure.
+  function poolBeat(index,t){
+    const step=index%8,bar=Math.floor(index/8),delay=Math.max(0,t-ac.currentTime);
+    const root=[50,50,45,45,47,47,43,45][bar];
+    if(step%2) {
+      pick(root+12,t,.074,.105);pick(root+19,t+.003,.078,.073);
+    }
+    if([0,3,4,6].includes(step)){
+      const bass=hz(root-12+(step===6?7:0));
+      note(bass*1.04,bass,step===0?.37:.24,'triangle',.64,delay,music);
+    }
+    const melody=[[74,0,78,81,0,78,0,76],[0,74,0,69,0,0,71,73],
+      [76,0,73,69,0,76,0,78],[0,0,81,0,78,76,0,0],
+      [71,0,74,78,0,74,0,76],[0,78,0,81,0,0,78,74],
+      [79,0,78,74,0,71,0,69],[73,0,76,0,81,0,0,73]][bar][step];
+    if(melody){
+      const f=hz(melody);
+      note(f*1.009,f,.36,'sine',.28,delay,music);
+      note(f*3,f*3,.085,'sine',.062,delay,music);
+      note(f,f,.19,'sine',.05,delay+eighth*1.5,music);
+    }
+    if(!(step%2))note(147,42,.155,'sine',.76,delay,music);
+    if(step===2||step===6)burst(3100,1430,.123,.61,'bandpass',.76,delay,music);
+    burst(8700,5900,.075,step%2?.33:.11,'highpass',.75,delay,music);
+  }
   function playBeat(index,t){
+    if(summer)return poolBeat(index,t);
     const bar=Math.floor(index/8)%roots.length,step=index%8,root=roots[bar],delay=Math.max(0,t-ac.currentTime);
     // Choked low-string gallops alternate with ringing fifths and two turnarounds.
     if(riff[bar%4].includes(step)){
@@ -161,6 +190,9 @@
     if((quietUntil[k]||0)>t)return;
     quietUntil[k]=t+({hit:.085,land:.07,trapoil:.09,trapmine:.08,mine:.045,oil:.04,boost:.06}[k]||.018);
     switch(k){
+      case 'hoop':
+        [587,740,880,1175].forEach((f,i)=>note(f,f,.21,'sine',.26,i*.057));break;
+      case 'bounce':note(225,82,.15,'sine',.36*v);note(310,515,.09,'triangle',.2*v,.04);break;
       case 'flyby':burst(160,740,1.4,.09,'lowpass',.8);note(90,49,1.2,'sine',.13);break;
       case 'count':note(448,432,.075,'sine',.22);break;
       case 'go':note(662,930,.18,'triangle',.24);break;
@@ -278,5 +310,5 @@
     if(mix)set(mix.gain,muted||document.hidden?0:.58,.018);
     syncMusic();
   });
-  window.GarageAudio={init,frame,fx,enabled,mute};
+  window.GarageAudio={course,init,frame,fx,enabled,mute};
 })();

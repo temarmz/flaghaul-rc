@@ -28,3 +28,16 @@ test('driver reacts before the next packet, never advances match rules, and snap
   pose=motion.frame(sim,1,{},2000,1/60)[1];
   assert.equal(pose.x,sim.cars[1].x);
 });
+test('pool ball follows packet time without mutating host data or leaking into a new match',()=>{
+  require(path.join(base,'pool.js'));
+  const sim=GarageSim.create(GaragePool),motion=window.GarageGuestMotion.create();
+  const packet=(t,x)=>({t,round:1,phase:'play',cars:structuredClone(sim.cars),ball:{...sim.ball,x}});
+  motion.receive(packet(0,-62),1000,995,true);
+  motion.receive(packet(.1,-60),1100,1095,false);
+  motion.frame(sim,1,{},1101,.04);
+  const mid=motion.ball();
+  assert.ok(mid.x>-62&&mid.x< -60);
+  assert.equal(sim.ball.x,-62);
+  motion.receive({...packet(0,-62),round:2,phase:'countdown'},1200,1195,true);
+  assert.equal(motion.ball(),null);
+});
