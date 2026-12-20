@@ -21,61 +21,133 @@ function drive(sim,x,z,action=()=>({})){
     const brake=d<.27+c.speed*c.speed/100||Math.abs(err)>.31;
     sim.step(1/60,{steer:steer(err),brake,throttle:brake?0:1,...action(c)});
     assert.equal(sim.falls,0,'fell at '+c.x+','+c.z+' en route to '+x+','+z);
+    assert.equal(sim.timeouts,0,'timed out en route to '+x+','+z);
   }
   assert.fail('stuck at '+c.x+','+c.z+' en route to '+x+','+z);
 }
 
-for(const shortcut of [false,true])test('complete Attic Run via '+(shortcut?'beams and latch':'wide roads and wall')+' in every truck',()=>{
-  for(let model=0;model<4;model++){
-    const s=run(model),c=s.cars[0];
-    const go=(...points)=>points.forEach(p=>drive(s,...p));
-    assert.equal(s.cars.length,1);
-    go([-72,32],[-59,18],[-59,4]);
-    if(!shortcut)go([-80,2],[-82,-31],[-80,-38]);
-    go([-59,-40]);
-    assert.equal(s.checkpoint,2);
-    go([-13,-40,c=>({jump:c.x>-40.7})]);
-    assert.equal(s.checkpoint,3);
-    if(shortcut)go([-13,10],[-22,11]);
-    else go([-15,-14],[-33,-14],[-33,9],[-23,12]);
-    go([-22,39]);
-    assert.equal(c.boostCharges,1);
-    go([49,39,c=>({boostUse:c.x>=-8})]);
-    assert.equal(s.checkpoint,5);
-    assert.equal(c.cannonReady,true);
-    const target=GarageAttic.targets[Number(shortcut)];
-    for(let i=0;i<120;i++){
-      const delta=angle(Math.atan2(target.x-c.x,target.z-c.z)-c.yaw);
-      s.step(1/60,{steer:steer(delta),brake:true});
-      if(Math.abs(delta)<.06)break;
-    }
-    assert.equal(c.aimTarget,Number(shortcut));
-    s.step(1/60,{fire:true});
-    for(let i=0;i<90;i++)s.step(1/60);
-    assert.equal(s.opened[target.kind],true);
-    assert.equal(s.opened[shortcut?'wall':'bridge'],false);
-    assert.equal(c.cannonReady,false);
-    if(shortcut)go([59,39],[59,-7]);
-    else go([39,39],[37,18],[21,14],[21,-5]);
-    go([52,-7],[50,-24],[45,-26],[15,-26,c=>({jump:c.x<37.65})],[13,-48]);
-    assert.equal(s.checkpoint,7);
-    go([36,-48]);
-    for(let i=0;i<30;i++)s.step(1/60,{brake:true});
-    assert.equal(s.balance,1);
-    go([63,-48]);
-    assert.equal(s.winner,0);
-    assert.equal(s.falls,0);
-    assert.deepEqual(s.events.filter(e=>e.type==='checkpoint').map(e=>e.number),[1,2,3,4,5,6,7]);
-    const time=s.clearTime;
-    assert.ok(time>0);
-    s.step(.2,{throttle:1});
-    assert.equal(s.time,time);
-    assert.equal(s.recover(),false);
-    s.reset([model]);
-    assert.equal(s.checkpoint,0);
-    assert.equal(s.time,0);
-    assert.equal(s.opened[target.kind],false);
+function face(s,x,z){
+  const c=s.cars[0];
+  for(let i=0;i<180;i++){
+    const delta=angle(Math.atan2(x-c.x,z-c.z)-c.yaw);
+    s.step(1/60,{steer:steer(delta),brake:true});
+    if(Math.abs(delta)<.035&&Math.abs(c.steer)<.1)return;
   }
+  assert.fail('could not face '+x+','+z);
+}
+
+function waitFor(s,ready,seconds){
+  for(let i=0;i<seconds*60&&!ready();i++)s.step(1/60,{brake:true});
+  assert.ok(ready(),'mechanism not ready after '+seconds+'s at checkpoint '+s.checkpoint);
+}
+
+function openBridge(s){
+  const c=s.cars[0];
+  assert.equal(s.checkpoint,5);
+  assert.equal(c.cannonReady,true);
+  assert.equal(GarageAttic.targets.length,1);
+  const target=GarageAttic.targets[0];
+  face(s,target.x,target.z);
+  assert.equal(c.aimTarget,0);
+  s.step(1/60,{fire:true});
+  assert.equal(c.cannonReady,false);
+  assert.equal(s.shots.length,1);
+  waitFor(s,()=>s.opened.wall,1);
+  assert.ok(s.bridge<1);
+  assert.equal(s.remaining,0,'clock must wait for the bridge to lower');
+  waitFor(s,()=>s.bridge===1,1.5);
+  assert.ok(s.remaining>GarageAttic.sprint.limit-.04&&s.remaining<=GarageAttic.sprint.limit);
+}
+
+for(let model=0;model<4;model++)test('complete the entire single route with '+GarageSim.models[model].name,t=>{
+  const s=run(model),c=s.cars[0];
+  const go=(...points)=>points.forEach(p=>drive(s,...p));
+  assert.equal(s.cars.length,1);
+  go([-72,32],[-59,18],[-59,4]);
+  go([-60.6,-10.4],[-78.4,-13.6],[-80,-21],[-80,-31],[-78.4,-38.4],[-59,-40]);
+  assert.equal(s.checkpoint,2);
+  go([-13,-40,c=>({jump:c.x>-40.7})]);
+  assert.equal(s.checkpoint,3);
+  go([-15,-14],[-33,-14],[-35,-9]);
+  face(s,-35,7);
+  // Start accelerating as the pendulum moves away from the centre.
+  waitFor(s,()=>Math.abs(s.swing)<2,5);
+  waitFor(s,()=>Math.abs(s.swing)>4,2);
+  go([-35,5],[-33,9],[-23,12],[-22,39]);
+  assert.equal(c.boostCharges,1);
+  go([49,39,c=>({boostUse:c.x>=-8})]);
+  openBridge(s);
+  go([51,6],[78,2],[78,-18],[52,-20]);
+  assert.equal(s.checkpoint,6);
+  assert.ok(s.sprintTime>0&&s.sprintTime<GarageAttic.sprint.limit);
+  assert.equal(s.remaining,0);
+  t.diagnostic('Timed section: '+s.sprintTime.toFixed(2)+' s');
+  go([15,-21.5,c=>({jump:c.x<37.7})],[13,-25]);
+  face(s,13,-48);
+  // Observe a full away/return cycle so the crossing starts on green.
+  waitFor(s,()=>s.slide!==0,6);
+  waitFor(s,()=>s.slide===0,6);
+  go([13,-48]);
+  assert.equal(s.checkpoint,7);
+  go([36,-48]);
+  waitFor(s,()=>s.balance===1,1);
+  go([63,-48]);
+  assert.equal(s.winner,0);
+  assert.equal(s.falls,0);
+  assert.equal(s.timeouts,0);
+  assert.deepEqual(s.events.filter(e=>e.type==='checkpoint').map(e=>e.number),[1,2,3,4,5,6,7]);
+  const time=s.clearTime;
+  assert.ok(time>0);
+  s.step(.2,{throttle:1});
+  assert.equal(s.time,time);
+  assert.equal(s.recover(),false);
+  s.reset([model]);
+  assert.equal(s.checkpoint,0);
+  assert.equal(s.time,0);
+  assert.equal(s.opened.wall,false);
+  assert.equal(s.bridge,0);
+});
+
+test('the full ribbon width supports tyres, even in tight concave bends',()=>{
+  const course=GarageAttic.createCourse();
+  for(const road of course.roads){
+    if(road.type==='bridge'||road.type==='slider')continue;
+    for(const [[x,z],[a,b]] of road.sections){
+      for(const t of [.1,.5,.9]){
+        const u=x+t*(a-x),v=z+t*(b-z);
+        assert.notEqual(course.height(u,v),course.voidY,'hole at '+u+','+v);
+      }
+    }
+  }
+});
+
+test('a pendulum strike knocks the truck off and retries the same section',()=>{
+  const s=run(),p=GarageAttic.pendulum;
+  s.checkpoint=3;s.recover();
+  Object.assign(s.cars[0],{x:p.x,z:p.z});
+  s.step(1/60);
+  assert.equal(s.falls,1);
+  assert.equal(s.struck,true);
+  assert.equal(s.cars[0].grounded,false);
+  waitFor(s,()=>!s.fall,1);
+  assert.equal(s.checkpoint,3);
+  assert.equal(s.events.at(-1).reason,'swing');
+  assert.equal(s.cars[0].x,GarageAttic.checkpoints[3].x);
+});
+
+test('the sliding deck carries a parked truck and vacates its previous position',()=>{
+  const course=GarageAttic.createCourse(),s=course.createRun();
+  const {x,near,far,travel,period}=course.slider,z=(near+far)/2;
+  s.checkpoint=6;s.recover();
+  const c=s.cars[0];
+  Object.assign(c,{x,z});
+  waitFor(s,()=>s.slide===travel,period);
+  assert.ok(Math.abs(c.x-x-travel)<.001);
+  assert.equal(course.height(c.x,z),0);
+  assert.equal(course.height(x,z),course.voidY);
+  waitFor(s,()=>s.slide===0,period);
+  assert.ok(Math.abs(c.x-x)<.001);
+  assert.equal(s.falls,0);
 });
 
 test('falling at any checkpoint restores its safe heading, equipment and position',()=>{
@@ -121,23 +193,43 @@ test('an early turbo press in the wrong direction keeps the charge',()=>{
   assert.equal(s.events.at(-1).type,'lineup');
 });
 
-test('closed exits are solid and opened routes survive a retry',()=>{
-  for(const [x,kind] of [[39,'wall'],[59,'bridge']]){
-    const s=run();
-    s.checkpoint=5;s.recover();
-    const c=s.cars[0];
-    c.x=x;
-    for(let i=0;i<110;i++)s.step(1/60,{throttle:1,jump:i===22});
-    assert.equal(c.z,30);
-    assert.equal(s.opened[kind],false);
-    s.step(.05,{fire:true});
-    for(let i=0;i<90;i++)s.step(1/60);
-    assert.equal(s.opened[kind],true);
-    s.recover();
-    assert.equal(s.opened[kind],true);
-    assert.equal(s.cars[0].cannonReady,true);
-    assert.equal(s.falls,0);
+test('old shortcuts have no deck and the untriggered bridge cannot be jumped',()=>{
+  const course=GarageAttic.createCourse();
+  const s=course.createRun();
+  for(const [x,z] of [[-59,-24],[-13,0],[39,20],[59,20],[49,20]]){
+    assert.equal(course.height(x,z),course.voidY);
   }
+  s.checkpoint=5;s.recover();
+  for(let i=0;i<110;i++)s.step(1/60,{throttle:1,jump:i===22});
+  assert.equal(s.checkpoint,5);
+  assert.equal(s.opened.wall,false);
+  assert.equal(s.bridge,0);
+  assert.ok(s.cars[0].z>=29);
+  assert.ok(s.cars[0].cannonReady);
+});
+
+test('missing the deadline resets only the timed section and restores the shot',()=>{
+  const s=run();
+  s.checkpoint=5;s.recover();
+  for(let i=0;i<13*60;i++)s.step(1/60);
+  assert.equal(s.timeouts,0);
+  openBridge(s);
+  const start=s.time;
+  waitFor(s,()=>s.timeouts===1,GarageAttic.sprint.limit+1);
+  assert.ok(Math.abs(s.time-start-GarageAttic.sprint.limit)<.04);
+  assert.equal(s.falls,0);
+  assert.equal(s.checkpoint,5);
+  assert.equal(s.opened.wall,false);
+  assert.equal(s.bridge,0);
+  assert.equal(s.cars[0].cannonReady,true);
+  assert.equal(s.events.at(-1).reason,'timeout');
+  openBridge(s);
+  assert.equal(s.recover(),true);
+  assert.equal(s.timeouts,1);
+  assert.equal(s.cars[0].cannonReady,true);
+  assert.equal(s.bridge,0);
+  s.reset();
+  assert.equal(s.timeouts,0);
 });
 
 test('the flag cannot skip checkpoints and the balance gate prevents a full-speed finish',()=>{

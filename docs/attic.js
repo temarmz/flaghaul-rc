@@ -6,21 +6,32 @@
   const stepTime=1/90,voidY=-26,pi=Math.PI;
   const checkpoints=[
     [-72,52,pi,'Первые повороты','Доезжай до зелёных огней'],
-    [-59,4,pi,'Развилка','Слева объезд, прямо узкая балка'],
+    [-59,4,pi,'Узкая балка','Поверни налево и выровняйся перед балкой'],
     [-59,-40,pi/2,'Прыжок','Прыгай у белой полосы'],
-    [-13,-40,0,'Змейка','Выбери путь вокруг ящиков'],
+    [-13,-40,0,'Маятник','За поворотом дождись, пока груз уйдёт в сторону'],
     [-22,39,pi/2,'Через люк','Включи турбо на бирюзовых стрелках'],
-    [49,39,pi,'Один выстрел','Выбери рулём щит или замок моста'],
-    [52,-7,pi,'На высоте','Налево, затем прыжок у полосы'],
+    [49,39,pi,'На время','Поверни к мишени. Выстрел опустит мост'],
+    [52,-20,-pi/2,'Платформа','Прыгай у белой полосы, затем жди платформу'],
     [13,-48,pi/2,'Равновесие','Сбавь скорость в центре качелей'],
     [63,-48,pi/2,'Финиш','Остановись у флага']
   ].map(([x,z,yaw,title,hint],id)=>({id,x,z,yaw,title,hint}));
-  const targets=[{x:39,z:28.5,y:2.2,kind:'wall'},{x:62.6,z:28,y:2.2,kind:'bridge'}];
+  const targets=[{x:49,z:28.5,y:2.2,kind:'wall'}];
+  const sprint={limit:12,x:49,lip:29,end:12,width:5.8,exit:62.85};
+  const pendulum={x:-35,z:-2,axle:13,length:11.2,amplitude:7.4,period:4.8};
+  const slider={x:13,near:-28,far:-40,width:6.4,travel:9,period:5.6,green:2.4};
+  function slideAt(time){
+    const t=time%slider.period;
+    const u=clamp(Math.min(t-slider.green,slider.period-t),0,1);
+    return u*u*(3-2*u)*slider.travel;
+  }
   const tilt={x:36,z:-48,half:15,width:4.6,pivot:1.15,zone:3,gate:48};
   const roads=[],pads=[],cells=[];
   // Approximate rounded bends by short cross-sections. Pair each visible
-  // quad with oriented half planes so tyre contact ends exactly on the lip.
+  // triangle with oriented half planes so tyre contact ends exactly on the lip.
   function cell(points,type){
+    // On tight inner bends the offset edge can reverse. Accept either winding.
+    const [u,v,w]=points;
+    if((v[0]-u[0])*(w[1]-u[1])<(w[0]-u[0])*(v[1]-u[1]))points.reverse();
     const edges=points.map(([x,z],i)=>{
       const [a,b]=points[(i+1)%points.length];
       return [z-b,a-x,x*b-a*z];
@@ -31,7 +42,20 @@
   function road(width,path,type='wood'){
     const points=[path[0]];
     for(let i=1;i<path.length-1;i++){
-      const b=path[i];
+      const b=path[i],prev=path[i-1],next=path[i+1];
+      const incoming=Math.hypot(prev[0]-b[0],prev[1]-b[1]);
+      const outgoing=Math.hypot(next[0]-b[0],next[1]-b[1]);
+      const v=prev.map((n,k)=>(n-b[k])/incoming),u=next.map((n,k)=>(n-b[k])/outgoing);
+      if(Math.abs(v[0]*u[0]+v[1]*u[1])<1e-6){
+        // A circular elbow keeps its inside edge from folding back on itself,
+        // even at a junction with a short, straight bridge.
+        const radius=Math.min(7.6,incoming*(i===1?.93:.48),outgoing*(i===path.length-2?.93:.48));
+        for(let j=0;j<=12;j++){
+          const a=j*pi/24;
+          points.push(b.map((n,k)=>n+radius*(v[k]*(1-Math.sin(a))+u[k]*(1-Math.cos(a)))));
+        }
+        continue;
+      }
       function toward(a){
         const t=Math.min(.48,8/Math.hypot(a[0]-b[0],a[1]-b[1]));
         return b.map((v,k)=>v+(a[k]-v)*t);
@@ -49,7 +73,8 @@
       return [[x-dz*s,z+dx*s],[x+dz*s,z-dx*s]];
     });
     for(let i=1;i<sections.length;i++){
-      const [a,b]=sections[i-1],[c,d]=sections[i];cell([a,b,d,c],type);
+      const [a,b]=sections[i-1],[c,d]=sections[i];
+      cell([a,b,c],type);cell([b,d,c],type);
     }
     roads.push({width,points,sections,type});
   }
@@ -61,36 +86,38 @@
   pad(0,16,13); pad(1,16,14); pad(2,17,16); pad(3,19,17);
   pad(4,17,16); pad(5,32,20); pad(6,23,16); pad(7,16,16); pad(8,24,17);
   road(12,[[-72,46],[-72,31],[-59,19],[-59,10]]);
-  road(8.8,[[-66,4],[-82,4],[-82,-40],[-67,-40]]);
-  road(4.5,[[-59,-2],[-59,-33]],'beam');
+  road(8,[[-59,-2],[-59,-12],[-80,-12],[-80,-20]]);
+  road(5.5,[[-80,-20],[-80,-32]],'beam');
+  road(8,[[-80,-32],[-80,-40],[-67,-40]]);
   road(9,[[-51,-40],[-38,-40]]);
   road(11,[[-31.5,-40],[-22,-40]]);
   road(8,[[-13,-32],[-13,-16],[-35,-16],[-35,11],[-22,11],[-22,32]]);
-  road(4.1,[[-13,-16],[-13,11],[-22,11]],'beam');
   road(9,[[-14,39],[3,39]]);
   road(9,Array.from({length:13},(_,i)=>[3+8*i/12,39]),'ramp');
   road(13,[[29,39],[34,39]]);
-  road(7.5,[[39,30],[39,16],[19,16],[19,-7],[41,-7]]);
-  road(3.9,[[59,29],[59,9]],'bridge');
-  road(5,[[59,9],[59,0]]);
-  road(6,[[52,-14],[52,-26],[35,-26]]);
-  road(6.6,[[28,-26],[13,-26],[13,-41]]);
+  road(sprint.width,[[sprint.x,sprint.lip],[sprint.x,sprint.end]],'bridge');
+  road(7.8,[[49,12],[49,4],[80,4],[80,-20],[62,-20]],'sprint');
+  road(6,[[41,-20],[35,-20]]);
+  road(6.6,[[28,-20],[13,-20],[13,-28]]);
+  road(slider.width,[[slider.x,slider.near],[slider.x,slider.far]],'slider');
   road(tilt.width,[[21,-48],[51,-48]],'balance');
   const rampY=x=>1.35*clamp((x-3)/8,0,1)**2;
-  const jumps=[{x:-38,z:-40,dir:1},{x:35,z:-26,dir:-1}];
+  const jumps=[{x:-38,z:-40,dir:1},{x:35,z:-20,dir:-1}];
   function createCourse(){
     let run;
     function height(x,z){
+      if(z<slider.near&&z>slider.far&&Math.abs(x-slider.x-(run?.slide||0))<=slider.width/2)return 0;
       for(const q of cells){
+        if(q.type==='slider')continue;
         if(x<q.minX||x>q.maxX||z<q.minZ||z>q.maxZ)continue;
         if(!q.edges.every(([a,b,c])=>a*x+b*z+c>=-.00001))continue;
-        if(q.type==='bridge'&&!(run?.opened.bridge&&run.bridge===1))continue;
+        if(q.type==='bridge'&&run?.bridge!==1)continue;
         if(q.type==='balance')return tilt.pivot+(x-tilt.x)*(run?.tilt??1)*tilt.pivot/tilt.half;
         return q.type==='ramp'?rampY(x):0;
       }
       return voidY;
     }
-    const course={solo:true,bounds:{x:94,z:65},height,roads,pads,checkpoints,jumps,targets,tilt,rampY,voidY,
+    const course={solo:true,bounds:{x:94,z:65},height,roads,pads,checkpoints,jumps,targets,tilt,slider,sprint,pendulum,rampY,voidY,
       pickups:[{id:0,x:-22,z:39,y:0,type:'boost'},{id:1,x:49,z:39,y:0,type:'cannon'}],obstacles:[],walls:[],crossings:[],build:(T,scene)=>root.buildAttic(T,scene,course),
       createRun(){return run=simulation(course);},createCourse};
     return course;
@@ -102,7 +129,10 @@
     const event=(type,extra={})=>s.events.push({car:0,from:-1,type,...extra});
     function respawn(){
       const p=checkpoints[s.checkpoint];
-      const armed=p.id===5&&(!s.opened.wall||!s.opened.bridge);
+      // The bridge and timer form one attempt. Rewinding never banks extra time.
+      const armed=p.id===5;
+      if(p.id<=5){s.bridge=0;s.opened.wall=false;s.brokenAt=-10;}
+      s.remaining=0;s.struck=false;
       s.cars[0]={id:0,x:p.x,z:p.z,y:0,yaw:p.yaw,vx:0,vy:0,vz:0,speed:0,steer:0,roll:0,pitch:0,
         wheelY:[.43,.43,.43,.43],wheelSpin:0,grounded:true,surface:'wood',boostTime:0,boosting:false,boost:0,
         boostCharges:p.id===4?1:0,cannonReady:armed,turretYaw:p.yaw,aimTarget:-1,skid:0,mineCd:0,oilCd:0};
@@ -112,7 +142,7 @@
       held=0;pending=0;
     }
     function reset(models=[0]){
-      Object.assign(s,{models,checkpoint:0,time:0,falls:0,winner:-1,owner:-1,opened:{wall:false,bridge:false},
+      Object.assign(s,{models,checkpoint:0,time:0,falls:0,winner:-1,owner:-1,opened:{wall:false},timeouts:0,sprintTime:0,swing:0,slide:0,slideClear:true,swingClear:false,
         bridge:0,brokenAt:-10,clearTime:0});
       debt=0;s.events.length=0;respawn();return s;
     }
@@ -122,17 +152,12 @@
     }
     function aim(c,fire){
       if(!c.cannonReady)return;
-      let best=Infinity,index=-1;
-      for(let i=0;i<targets.length;i++){
-        const target=targets[i];
-        if(s.opened[target.kind])continue;
-        const yaw=Math.atan2(target.x-c.x,target.z-c.z),diff=Math.abs(angle(yaw-c.yaw));
-        if(diff<best&&diff<1.38){best=diff;index=i;c.turretYaw=yaw;}
-      }
-      c.aimTarget=index;
-      if(index<0){if(fire)event('aim');return;}
+      const t=targets[0],dir=Math.atan2(t.x-c.x,t.z-c.z);
+      c.aimTarget=Math.abs(angle(dir-c.yaw))<.55?0:-1;
+      c.turretYaw=c.aimTarget===0?dir:c.yaw;
+      if(c.aimTarget<0){if(fire)event('aim');return;}
       if(!fire)return;
-      const t=targets[index],d=Math.hypot(t.x-c.x,t.z-c.z);
+      const d=Math.hypot(t.x-c.x,t.z-c.z);
       s.shots.push({x:c.x,y:1.8,z:c.z,yaw:c.turretYaw,pitch:Math.atan2(t.y-1.8,d),target:t});
       c.cannonReady=false;c.aimTarget=-1;event('fire');
     }
@@ -147,7 +172,27 @@
           event(t.kind);
         }
       }
-      if(s.opened.bridge)s.bridge=Math.min(1,s.bridge+dt/.82);
+      s.swing=pendulum.amplitude*Math.sin(s.time*2*pi/pendulum.period);
+      // Green covers the time needed to accelerate from the stop line.
+      const sweep=s.time%(pendulum.period/2);
+      s.swingClear=sweep>.31&&sweep<1.01;
+      s.slideClear=s.time%slider.period<slider.green-1.22;
+      const oldSlide=s.slide;
+      s.slide=slideAt(s.time);
+      if(c.grounded&&c.z<slider.near&&c.z>slider.far&&Math.abs(c.x-slider.x-oldSlide)<=slider.width/2){
+        c.x+=s.slide-oldSlide;
+      }
+      if(s.opened.wall&&s.bridge<1){
+        s.bridge=Math.min(1,s.bridge+dt/.82);
+        if(s.bridge===1){s.remaining=sprint.limit;event('sprint');}
+      }else if(s.remaining>0&&!s.fall){
+        const prev=Math.ceil(s.remaining);
+        s.remaining=Math.max(0,s.remaining-dt);
+        if(s.remaining<=1e-8){
+          s.timeouts++;respawn();event('retry',{reason:'timeout'});return false;
+        }
+        if(prev>Math.ceil(s.remaining)&&s.remaining<=3)event('warning');
+      }
       const load=c.grounded&&Math.abs(c.z-tilt.z)<tilt.width/2&&Math.abs(c.x-tilt.x)<=tilt.half;
       // Drive slowly through the centre to release the exit arm. Going too
       // fast leaves room to back up and try again without losing a life.
@@ -160,6 +205,7 @@
       const target=load?clamp((tilt.x-c.x)/tilt.zone,-1,1):c.x>tilt.x&&s.checkpoint===7?-1:1;
       s.tiltSpeed+=((target-s.tilt)*19-s.tiltSpeed*6.4)*dt;
       s.tilt=clamp(s.tilt+s.tiltSpeed*dt,-1,1);
+      return true;
     }
     function progress(c){
       if(!c.grounded)return;
@@ -168,6 +214,10 @@
       if(next.id===8){
         if(s.balance<1||Math.hypot(c.x-next.x,c.z-next.z)>4.4||Math.abs(c.speed)>2)return;
         s.winner=0;s.owner=0;s.clearTime=s.time;event('win');return;
+      }
+      if(next.id===6){
+        if(!s.remaining||s.bridge!==1)return;
+        s.sprintTime=sprint.limit-s.remaining;s.remaining=0;
       }
       s.checkpoint=next.id;
       if(next.id===4||next.id===5)s.pickups[next.id-4].cooldown=1;
@@ -178,10 +228,11 @@
     function tick(input,keys){
       const dt=stepTime,c=s.cars[0],h=course.height;
       s.time+=dt;
-      mechanisms(dt,c);
+      if(!mechanisms(dt,c))return;
       if(s.fall){
         s.fall=Math.max(0,s.fall-dt);c.vy-=34*dt;c.y+=c.vy*dt;c.pitch-=1.75*dt;c.roll+=1.2*dt;
-        if(!s.fall){respawn();event('retry');}
+        if(s.struck){c.x+=c.vx*dt;c.z+=c.vz*dt;}
+        if(!s.fall){const reason=s.struck?'swing':'fall';respawn();event('retry',{reason});}
         return;
       }
       const model=root.GarageSim.models[s.models[0]],gas=clamp(input.throttle||0,-1,1);
@@ -190,6 +241,7 @@
       const onRamp=s.checkpoint===4&&Math.abs(c.z-39)<5&&c.x>=-26&&Math.sin(c.yaw)>.86;
       if(keys&2&&c.boostCharges&&c.grounded){
         if(onRamp){
+          if(Math.abs(c.yaw-pi/2)<.115)c.yaw=pi/2;
           c.boostCharges=0;c.boostTime=1.65;event('boost');
         }else event('lineup');
       }
@@ -210,6 +262,12 @@
           c.vy=9.7;c.grounded=false;event('jump',{strength:.72});
         }
       }else{
+        // A brief late-input allowance only at the two manual jump lips.
+        const lip=s.checkpoint===2?jumps[0]:s.checkpoint===6?jumps[1]:null;
+        if(lip&&(keys&1)&&c.vy<=0&&c.vy>-2.25&&c.y<=0&&c.y>-.11&&
+          Math.abs(c.z-lip.z)<3&&Math.abs(c.x-lip.x)<1.36&&c.vx*lip.dir>0){
+          c.vy=9.7;event('jump',{strength:.72});
+        }
         c.yaw=angle(c.yaw+c.steer*.88*dt);
         c.vx+=(Math.sin(c.yaw)*c.speed-c.vx)*.023;
         c.vz+=(Math.cos(c.yaw)*c.speed-c.vz)*.023;
@@ -217,9 +275,18 @@
       aim(c,keys&4);
       const ox=c.x,oz=c.z;
       c.x+=c.vx*dt;c.z+=c.vz*dt;
-      // The closed latch and wall are solid even after a manual jump.
+      // A stationary axle, fixed-length chain and the same bob centre as the mesh.
+      if(s.checkpoint===3&&Math.abs(c.z-pendulum.z)<3){
+        const h=pendulum.axle-Math.sqrt(pendulum.length**2-s.swing**2);
+        if(Math.hypot(c.x-pendulum.x-s.swing,c.z-pendulum.z,c.y+.97-h)<2.78){
+          const side=Math.sign(Math.cos(s.time*2*pi/pendulum.period))||1;
+          c.vx=side*15;c.vy=4;c.vz*=.3;c.grounded=false;
+          s.struck=true;s.fall=.72;s.falls++;event('swing');return;
+        }
+      }
+      // A jump cannot squeeze past a closed gate or an upright bridge.
       if(s.checkpoint===5&&oz>=30&&c.z<30){
-        if((Math.abs(c.x-39)<5&&!s.opened.wall)||(Math.abs(c.x-59)<3&&s.bridge<1)){
+        if(Math.abs(c.x-sprint.x)<4.8&&s.bridge<1){
           c.z=30;c.vz=0;c.speed=0;
           if(!s.miss){event('blocked');s.miss=true;}
         }

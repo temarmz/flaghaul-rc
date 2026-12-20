@@ -85,7 +85,7 @@ function panel(context,label,title,html,buttons){dialogContext=context;$('#dialo
  focus?.focus({preventScroll:true});
 }
 function closePanel(){if(modal.open)modal.close();dialogContext=''}
-function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':solo()?'Доедь до жёлтого флага. Газ и руль — стрелки или WASD. Прыжок — пробел, турбо — Shift, выстрел — F. Тормоз — X. Вернуться к чекпоинту — R.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
+function pausePanel(){const guest=lobby?.net?.role==='guest';panel('pause',guest?'СЕТЕВОЙ ЗАЕЗД':$('#back-step span').textContent,guest?'Меню пилота':'Пауза','<p class="dialog-text">'+(guest?'Пока меню открыто, твоя машина не получает команд. Остальные продолжают заезд.':solo()?'Доедь до жёлтого флага. Газ и руль — стрелки или WASD. Прыжок — пробел, турбо — Shift, выстрел — F. Тормоз — X. К чекпоинту — R. После выстрела на пятом участке успей проехать в ворота за '+GarageArena.sprint.limit+' с.':race()?'Гонка остановлена.':'Время с флагом не начисляется.')+'</p>',[['Продолжить',resume,true],['В гараж',home,false]])}
 function pauseGame(){if(mode!=='play'&&mode!=='countdown')return;if(lobby?.net?.role==='guest'){clearInput();lobby.net.sendInput({});A.enabled(false);pausePanel();return}pausedFrom=mode;clearInput();A.enabled(false);modeTo('paused');pausePanel();sendWorld()}
 function resume(){if(lobby?.net?.role==='guest'){closePanel();clearInput();A.enabled(mode==='play');return}if(mode!=='paused')return;closePanel();clearInput();modeTo(pausedFrom);A.enabled(mode==='play');last=performance.now();sendWorld()}
 function home(){lobby?.close();closePanel();modeTo('menu');menuStep(false);clearInput();netEvents=[];easeCars=[];lastNet=-1;$('#callout').classList.remove('show');$('#countdown').hidden=true}
@@ -322,7 +322,7 @@ function clearCameraBoom(car, pivot, eye){
 const rails={
  attic:[
   [[-20,133,44],[-5,116,31],[-6,0,10],[-5,0,8]],
-  [[-17,8,45],[3,7,43],[17,0,38],[32,0,39]],
+  [[38,8,46],[48,6,40],[49,2,28],[49,2,28]],
   [[17,7,-34],[43,5,-36],[40,2,-48],[63,1,-48]]
  ],
  pool:[
@@ -349,8 +349,8 @@ let shot=-1,viewTime=introLength;
 function caption(i){
  const [title,detail]=solo()?[
   ['Под крышей','7 чекпоинтов · один пикап'],
-  ['Над люком','Включи турбо на бирюзовых стрелках'],
-  ['Последний мост','Остановись в круге с флагом']
+  ['На время','Разбей щит и пройди повороты за '+GarageArena.sprint.limit+' с'],
+  ['Последний мост','Затормози в рамке, затем у флага']
  ][i]:[
   [$('#back-step span').textContent,race()?'3 круга по '+Math.round(GarageArena.length)+' м':'Захват флага · 60 с'],
   level==='pool'?['Прыжок с доски','Пролети сквозь кольцо · +2 турбо']:race()?['Эстакада','Подъём над причалом']:['Флаг','В центре мастерской'],
@@ -419,7 +419,6 @@ skip.onclick=()=>{
  if(mode!=='countdown'||lobby?.net?.role==='guest'||cd<=settle)return;
  cd=settle;director(0,true);sendWorld();
 };
-let shotBlend=0;
 function chase(dt,snap=false){
  if(solo()){
    const c=sim.cars[0],portrait=cam.aspect<.86;
@@ -429,18 +428,9 @@ function chase(dt,snap=false){
    camFloor=lerp(camFloor,Math.max(0,c.y),snap?1:smooth(8,dt));
    const aim=point('aim').set(c.x+dx*3.1,camFloor*.63+.58,c.z+dz*3.1);
    const eye=point('eye').set(c.x-dx*dist,(far?9.5:6.25)+camFloor+.036*speed,c.z-dz*dist);
-   // Show both possible exits during the one-shot decision, even in portrait.
-   const choosing=sim.checkpoint===5&&(c.cannonReady||sim.shots.length>0)&&c.z>=28;
-   shotBlend=lerp(shotBlend,Number(choosing),snap?1:smooth(5.5,dt));
-   const cameraFov=(portrait?70:58)+(reduceMotion?0:speed*.16);
-   if(shotBlend>.001){
-     const fov=cap(2*Math.atan(.68/cam.aspect)*180/Math.PI,57,99);
-     const zoom=cap(1.22/cam.aspect,1,1.58);
-     const focus=49+cap((c.x-49)*.53,-8,8);
-     aim.lerp(point('choiceTarget').set(focus,0,35),shotBlend);
-     eye.lerp(point('choiceEye').set(focus,13*zoom,36+14*zoom),shotBlend);
-     lens(lerp(cameraFov,fov,shotBlend),320);
-   }else lens(cameraFov,320);
+   // Raise the camera over the workshop cabinet on a tight turn.
+   if(eye.x>-25.8&&eye.x< -16.2&&eye.z>-9&&eye.z<5)eye.y=Math.max(eye.y,10);
+   lens((portrait?70:58)+(reduceMotion?0:speed*.16),320);
    cam.position.copy(eye);cam.lookAt(aim);return;
  }
  const c=(lobby?.net?.role==='guest'&&easeCars[me()])||sim.cars[me()];
@@ -473,8 +463,9 @@ function atticRadar(c){
  c.fillStyle='#192425';c.fillRect(0,0,232,178);
  c.save();c.translate(116,89);c.scale(116/course.bounds.x,89/course.bounds.z);
  for(const r of course.roads){
+   if(r.type==='slider'||r.type==='bridge')continue;
    c.lineWidth=r.width;c.lineJoin='round';
-   c.strokeStyle=r.type==='balance'?'#f7b237':r.type==='ramp'?'#38dcc9':r.type==='bridge'?'#af84ce':'#a48b6b';
+   c.strokeStyle=r.type==='balance'?'#f7b237':r.type==='ramp'?'#38dcc9':r.type==='sprint'?'#e4ad55':'#a48b6b';
    c.beginPath();r.points.forEach(([x,z],i)=>i?c.lineTo(x,z):c.moveTo(x,z));c.stroke();
  }
  c.fillStyle='#cfb792';
@@ -484,7 +475,13 @@ function atticRadar(c){
 function drawRun(){
  mctx.drawImage(radarFloor,0,0);mctx.save();
  mctx.translate(116,89);mctx.scale(116/GarageArena.bounds.x,89/GarageArena.bounds.z);
- const c=sim.cars[0];
+ const c=sim.cars[0],{sprint,slider,pendulum}=GarageArena;
+ mctx.fillStyle=sim.bridge===1?'#5df2d0':'#735182';
+ mctx.fillRect(sprint.x-sprint.width/2,sprint.end,sprint.width,sprint.lip-sprint.end);
+ mctx.fillStyle=sim.slideClear?'#5df2d0':'#ec9a52';
+ mctx.fillRect(slider.x+sim.slide-slider.width/2,slider.far,slider.width,slider.near-slider.far);
+ mctx.fillStyle='#ff5a37';
+ mctx.beginPath();mctx.arc(pendulum.x+sim.swing,pendulum.z,2.1,0,2*Math.PI);mctx.fill();
  for(const p of GarageArena.checkpoints){
    const next=p.id===sim.checkpoint+1;
    mctx.fillStyle=p.id===8?'#ffd336':next?'#63ffde':p.id<=sim.checkpoint?'#ffcf42':'#384441';
@@ -642,32 +639,55 @@ function setCharge(button,count,label){
 }
 function runHud(car){
  const stage=GarageArena.checkpoints[sim.checkpoint],n=stage.id;
- const board='<section><strong>'+stage.title+'</strong><span>'+n+' / 7</span></section>'+
-   '<progress max="7" value="'+n+'"></progress><small>'+fmt(sim.time)+' · Падения '+sim.falls+'</small>';
- if(board!==boardKey){$('#positions').innerHTML=board;boardKey=board;}
+ const limit=GarageArena.sprint.limit,timed=sim.remaining>0;
+ const display=timed?(Math.ceil(sim.remaining*10)/10).toFixed(1).replace('.',',')+' с':stage.title;
+ const board='<section><strong>'+display+'</strong><span>'+n+' / 7</span></section>'+
+   (timed?'<progress max="'+limit+'" value="'+sim.remaining.toFixed(2)+'"></progress><small>До ворот · № 06</small>':
+   '<progress max="7" value="'+n+'"></progress><small>'+fmt(sim.time)+' · Падения '+sim.falls+'</small>');
+ if(board!==boardKey){
+   const el=$('#positions');
+   el.innerHTML=board;boardKey=board;
+   el.dataset.timer=timed?(sim.remaining<=3?'urgent':'active'):'';
+ }
  const touchMode=matchMedia('(pointer:coarse),(max-width:580px)').matches;
  let tip=stage.hint;
  if(n===0&&!touchMode)tip='WASD или стрелки · X тормоз · R возврат';
- if(n===2||n===6)tip=(n===6&&car.z> -22?'На повороте налево · ':'')+(touchMode?'Прыжок у белой полосы':'Пробел у белой полосы');
+ if(n===1&&car.x< -71)tip=car.z< -29?'Направо к огням':'Выровняйся и держи прямо';
+ if(n===2||n===6)tip=car.grounded?(touchMode?'Прыжок у белой полосы':'Пробел у белой полосы'):'Держи прямо!';
+ if(n===2&&car.x> -31.5)tip='После посадки поверни направо';
+ if(n===3){
+   if(car.x< -29&&car.z< -4)tip=sim.swingClear?'Газ! Груз уходит в сторону':'У полосы жди зелёного света';
+   if(car.z>=-4)tip='Дальше по стрелкам к турбо';
+ }
  if(n===4)tip=car.boosting||!car.grounded?'Держи прямо!':!car.boostCharges?'Вернись к чекпоинту за турбо':(touchMode?'Турбо':'Shift')+' на бирюзовых стрелках';
  if(n===5){
-   if(sim.opened.bridge&&sim.opened.wall)tip='Оба пути открыты';
-   else if(car.cannonReady&&car.aimTarget!==-1)tip='Рулём выбери цель · '+(touchMode?'Пушка':'F')+' — '+(car.aimTarget?'мост':'щит');
-   else if(sim.opened.wall)tip=car.z<26?'Объедь стеллажи по стрелкам':'Слева открыт объезд';
-   else if(sim.opened.bridge)tip=sim.bridge<1?'Дождись моста':car.z<27?'Держи прямо':'Справа открыт узкий мост';
+   if(car.cannonReady){
+     const t=GarageArena.targets[0],left=ang(Math.atan2(t.x-car.x,t.z-car.z)-car.yaw)>0;
+     tip=car.aimTarget===0?(touchMode?'Пушка':'F')+' · После выстрела '+limit+' с до ворот':
+       (left?'← Налево':'Направо →')+' к фиолетовой мишени';
+   }
+   else if(!timed)tip='Дождись моста';
+   else if(car.z>12)tip='Пересеки мост и поверни направо';
+   else if(car.x<69&&car.z>0)tip='Направо вдоль жёлтой кромки';
+   else tip=car.z> -13?'Два поворота налево':'Успей в ворота!';
+ }
+ if(n===6&&car.x<28){
+   if(car.x>17&&car.z> -26)tip='Направо к выдвижной платформе';
+   else if(car.z<= -28)tip=sim.slide===0?'Прямо к огням':'Остановись и дождись совмещения';
+   else tip=sim.slideClear?'Газ! Платформа на месте':'У полосы жди зелёного света';
  }
  if(n===7){
    if(sim.balance===1)tip='Затормози в круге с флагом'+(touchMode?'':' · X');
    else if(car.x>39)tip='Сдай назад до жёлтой рамки';
-   else tip='Тормози в жёлтой рамке до зелёного света'+(touchMode?'':' · X');
+   else tip='Тормози в рамке до зелёного света'+(touchMode?'':' · X');
  }
- $('#run-tip').textContent=tip;
+ if($('#run-tip').textContent!==tip)$('#run-tip').textContent=tip;
  $('#target').hidden=true;if(cannonSight)cannonSight.visible=false;
  drawRadar();
 }
 function updateUI(){
  const car=sim.cars[me()],charges=car.boostCharges||0,armed=!!car.cannonReady,locked=armed&&car.aimTarget>=0;
- setCharge(boostButton,charges,'Ускорение, зарядов '+charges+' из 3');
+ setCharge(boostButton,charges,'Ускорение, зарядов '+charges+(solo()?' из 1':' из 3'));
  setCharge(fireButton,Number(armed),armed?(locked?'Пушка, цель захвачена':'Пушка заряжена'):'Пушка, нет заряда');
  fireButton.classList.toggle('locked',locked);
  if(solo())return runHud(car);
@@ -821,11 +841,11 @@ function updateTarget(){
 function finishRun(){
  A.enabled(false);clearInput();modeTo('done');
  const time=Math.round(sim.clearTime*100)/100;
- const key='attic-best-v1',best=Number(store.get(key,'0')),record=!best||time<best;
+ const key='attic-best-v2',best=Number(store.get(key,'0')),record=!best||time<best;
  if(record)store.set(key,String(time));
  const clock=t=>fmt(t)+'.'+String(Math.round(t*100)%100).padStart(2,'0');
- const report=[['Чекпоинты','7 / 7'],['Падения',sim.falls],['Время',clock(time)],['Лучшее время',clock(record?time:best)]];
- panel('result','ПОД КРЫШЕЙ',!sim.falls?'Без падений!':record&&best?'Новый рекорд!':'Флаг твой!',
+ const report=[['Чекпоинты','7 / 7'],['Падения',sim.falls],['До ворот',clock(sim.sprintTime)],['Опоздания',sim.timeouts],['Время',clock(time)],['Лучшее время',clock(record?time:best)]];
+ panel('result','ПОД КРЫШЕЙ',!sim.falls&&!sim.timeouts?'Без падений!':record&&best?'Новый рекорд!':'Флаг твой!',
    '<div class="run-results">'+report.map(([label,value])=>'<p>'+label+'<b>'+value+'</b></p>').join('')+'</div>',
    [['Ещё заезд',start,true],['В гараж',home,false]]);
 }
@@ -834,11 +854,18 @@ function finish(){if(sim.winner<0)return;if(solo())return finishRun();A.enabled(
 function processEvents(events=sim.events.splice(0)){for(const e of events){const c=sim.cars[e.car];if(!c)continue;const local=e.car===me()||e.from===me(),close=Math.hypot(c.x-sim.cars[me()].x,c.z-sim.cars[me()].z)<11;
  if(solo()){
    if(e.type==='checkpoint'){A.fx('hoop');fxBag.burst(c,22,'carve');announce('Чекпоинт '+e.number+' / 7',1.25);}
-   if(e.type==='retry'){skids.reset();chase(1,true);announce('На старте участка',.8);}
+   if(e.type==='retry'){
+     skids.reset();chase(1,true);
+     if(e.reason==='timeout')A.fx('drop');
+     announce(e.reason==='timeout'?'Время вышло · стреляй ещё раз':e.reason==='swing'?'Груз сбил пикап':'На старте участка',e.reason==='timeout'?1.9:.95);
+   }
    if(e.type==='fall')A.fx('drop');
-   if(e.type==='wall'||e.type==='bridge'){A.fx('hit',1);announce(e.type==='wall'?'Проход открыт!':'Мост опускается',1.1);}
+   if(e.type==='swing'){A.fx('hit',1);fxBag.burst(c,16,'carve');}
+   if(e.type==='wall'){A.fx('hit',1);announce('Мост опускается',.8);}
+   if(e.type==='sprint'){A.fx('go');announce(GarageArena.sprint.limit+' с до ворот!',1);}
+   if(e.type==='warning')A.fx('count');
    if(e.type==='balanced'){A.fx('hoop');announce('Мост открыт!',.95);}
-   if(e.type==='aim'||e.type==='blocked')announce(c.cannonReady?'Поверни к фиолетовой цели':sim.opened.bridge?'Дождись моста справа':'Открыт левый проход',1.3);
+   if(e.type==='aim'||e.type==='blocked')announce(c.cannonReady?'Наведи пушку на мишень':'Дождись моста',1.3);
    if(e.type==='lineup')announce('Развернись к трамплину',1.3);
  }
  if((e.type==='capture'||e.type==='steal')&&(local||e.type==='capture'))A.fx(e.type);
