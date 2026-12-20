@@ -249,3 +249,38 @@ test('the flag cannot skip checkpoints and the balance gate prevents a full-spee
   drive(s,63,-48);
   assert.equal(s.winner,0);
 });
+
+test('both ends of each green signal allow a standing start with reaction time',()=>{
+  const {pendulum,slider}=GarageAttic;
+  for(let model=0;model<4;model++){
+    for(const platform of [false,true]){
+      const s=run(model),green=()=>platform?s.slideClear:s.swingClear;
+      const period=platform?slider.period:pendulum.period;
+      let first=-1,last=-1;
+      for(let tick=0;tick<period*90;tick++){
+        s.step(1/90);
+        if(!green()){
+          if(first!==-1)break;
+          continue;
+        }
+        if(first===-1)first=tick+1;
+        last=tick+1;
+      }
+      assert.ok(last-first>=45,'green must last at least half a second');
+      for(const start of [first,last])for(const offset of [-1,1]){
+        s.reset([model]);
+        s.checkpoint=platform?6:3;
+        s.recover();
+        const c=s.cars[0],x=(platform?slider.x:pendulum.x)+offset;
+        Object.assign(c,{x,z:platform?slider.near+3.4:pendulum.z-8.4,yaw:platform?Math.PI:0});
+        for(let i=0;i<start;i++)s.step(1/90);
+        assert.ok(green());
+        s.step(.2,{brake:true});
+        for(let i=0;i<145;i++)s.step(1/90,{throttle:1});
+        assert.equal(s.falls,0);
+        assert.ok(platform?c.z<slider.far:c.z>pendulum.z+3);
+        assert.ok(Math.abs(c.x-x)<.1,'truck crossed before the drawer moved');
+      }
+    }
+  }
+});

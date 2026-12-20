@@ -5,7 +5,7 @@
   const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
   const stepTime=1/90,voidY=-26,pi=Math.PI;
   const checkpoints=[
-    [-72,52,pi,'Первые повороты','Доезжай до зелёных огней'],
+    [-72,52,pi,'Разминка','Доезжай до зелёных огней'],
     [-59,4,pi,'Узкая балка','Поверни налево и выровняйся перед балкой'],
     [-59,-40,pi/2,'Прыжок','Прыгай у белой полосы'],
     [-13,-40,0,'Маятник','За поворотом дождись, пока груз уйдёт в сторону'],
@@ -173,10 +173,10 @@
         }
       }
       s.swing=pendulum.amplitude*Math.sin(s.time*2*pi/pendulum.period);
-      // Green covers the time needed to accelerate from the stop line.
+      // Allow for a driver's reaction and acceleration from the stop line.
       const sweep=s.time%(pendulum.period/2);
-      s.swingClear=sweep>.31&&sweep<1.01;
-      s.slideClear=s.time%slider.period<slider.green-1.22;
+      s.swingClear=sweep>.20&&sweep<.83;
+      s.slideClear=s.time%slider.period<slider.green-1.50;
       const oldSlide=s.slide;
       s.slide=slideAt(s.time);
       if(c.grounded&&c.z<slider.near&&c.z>slider.far&&Math.abs(c.x-slider.x-oldSlide)<=slider.width/2){

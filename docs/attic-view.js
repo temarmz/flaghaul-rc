@@ -7,7 +7,7 @@ globalThis.buildAttic=function(T,scene,course){
   let seed=812;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const teal=0x186462,brass=0xc19552,steel=0xa9aea8,dark=0x293135,cream=0xfff0ce,
-    gold=0xffbc22,red=0xc5381e,mint=0x5bffd7;
+    gold=0xffbc22,red=0xc5381e,stopRed=0xff4b30,mint=0x5bffd7;
   scene.background=new T.Color(0x37283a);scene.fog=new T.FogExp2(0x746d77,.0056);
   world.add(new T.HemisphereLight(0xfff1e4,0x899aba,1.25));
   const sun=new T.DirectionalLight(0xffdfae,2.42);
@@ -502,6 +502,7 @@ globalThis.buildAttic=function(T,scene,course){
   }
   chevron(-59,-16.3,0,false);chevron(-84.3,-12,PI/2,true);chevron(-80,-44.3,0,true);
   chevron(-13,-11.6,PI,true);chevron(-39.25,-16,PI/2,false);chevron(-35,15.2,PI,false);
+  chevron(-17.7,11,-PI/2,true);
   chevron(49,-.4,0,true);chevron(84.3,4,-PI/2,false);chevron(80,-24.3,0,false);
   chevron(9.25,-20,PI/2,true);
   // Suspended shop weight. The rigid rod, bob and collision centre all use
@@ -518,6 +519,8 @@ globalThis.buildAttic=function(T,scene,course){
   box(teal,pend.x,pend.axle,pend.z,20.4,.75,1);
   part(cylinder,flat,brass,pend.x,pend.axle,pend.z,1.53,1.42,1.53,0,PI/2);
   stripe(pend.x,.06,pend.z-6.5,7.8,0);
+  // Repeat the lamps in the road where a narrow chase camera cuts off the posts.
+  pendulumSignals.push(solid(world,cube,red,pend.x,.074,pend.z-6.04,7.36,.06,.24,true));
   solid(weight,cylinder,dark,0,-pend.length/2,0,.24,pend.length,.24);
   solid(weight,cylinder,steel,0,-pend.length+1.52,0,.84,.83,.84);
   const bob=group(weight,0,-pend.length,0);
@@ -574,6 +577,7 @@ globalThis.buildAttic=function(T,scene,course){
     slideLamps.push(solid(world,cylinder,red,signalX,1.34,slide.near,.55,.72,.55,true));
   }
   stripe(slide.x,.05,slide.near+.42,slide.width,0);
+  slideLamps.push(solid(world,cube,red,slide.x,.074,slide.near+.88,slide.width-.28,.06,.24,true));
   for(const z of [-3.6,0,3.6])for(const s of [-1,1]){
     solid(drawer,cube,teal,s*.7,.044,z,1.83,.052,.32).rotation.y=-s*.62;
   }
@@ -636,9 +640,9 @@ globalThis.buildAttic=function(T,scene,course){
     });
     weight.rotation.z=Math.asin(run.swing/pend.length);
     weight.visible=aerial||run.checkpoint!==3||driver.z<pend.z+1||driver.z>pend.z+14;
-    for(const light of pendulumSignals)light.material.color.setHex(run.swingClear?mint:red);
+    for(const light of pendulumSignals)light.material.color.setHex(run.swingClear?mint:stopRed);
     drawer.position.x=slide.x+run.slide;
-    for(const light of slideLamps)light.material.color.setHex(run.slideClear?mint:red);
+    for(const light of slideLamps)light.material.color.setHex(run.slideClear?mint:stopRed);
     for(const {id,lamps} of stations){
       const active=id===run.checkpoint+1;
       for(const lamp of lamps)lamp.material.color.setHex(active?mint:id<=run.checkpoint?gold:0x425453);

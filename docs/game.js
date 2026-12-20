@@ -627,7 +627,7 @@ function drawRadar(){
  }
  mctx.restore();
 }
-let boardKey='';
+let boardKey='',swingSignal,deckSignal;
 const boostButton=$('[data-input=boostUse]'),fireButton=$('[data-input=fire]');
 function setCharge(button,count,label){
  if(button.dataset.charge!==String(count)){
@@ -638,42 +638,60 @@ function setCharge(button,count,label){
  if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
 }
 function runHud(car){
+ swingSignal=sim.swingClear;deckSignal=sim.slideClear;
  const stage=GarageArena.checkpoints[sim.checkpoint],n=stage.id;
  const limit=GarageArena.sprint.limit,timed=sim.remaining>0;
- const display=timed?(Math.ceil(sim.remaining*10)/10).toFixed(1).replace('.',',')+' с':stage.title;
- const board='<section><strong>'+display+'</strong><span>'+n+' / 7</span></section>'+
-   (timed?'<progress max="'+limit+'" value="'+sim.remaining.toFixed(2)+'"></progress><small>До ворот · № 06</small>':
-   '<progress max="7" value="'+n+'"></progress><small>'+fmt(sim.time)+' · Падения '+sim.falls+'</small>');
+ const el=$('#positions'),board='attic-'+n+(timed?'-sprint':'');
  if(board!==boardKey){
-   const el=$('#positions');
-   el.innerHTML=board;boardKey=board;
-   el.dataset.timer=timed?(sim.remaining<=3?'urgent':'active'):'';
+   el.innerHTML='<section><strong></strong><span>'+n+' / 7</span></section>'+
+     '<progress max="'+(timed?limit:7)+'"></progress><small></small>';
+   boardKey=board;
  }
+ const timer=timed?(sim.remaining<=3?'urgent':'active'):'';
+ if(el.dataset.timer!==timer)el.dataset.timer=timer;
+ const tenths=Math.ceil(sim.remaining*10)/10;
+ const title=timed?tenths.toFixed(1).replace('.',',')+' с':stage.title;
+ const detail=timed?'До ворот · № 06':fmt(sim.time)+' · Падения '+sim.falls;
+ const heading=el.querySelector('strong'),caption=el.querySelector('small'),progress=el.querySelector('progress');
+ if(heading.textContent!==title)heading.textContent=title;
+ if(caption.textContent!==detail)caption.textContent=detail;
+ if(progress.value!==(timed?tenths:n))progress.value=timed?tenths:n;
  const touchMode=matchMedia('(pointer:coarse),(max-width:580px)').matches;
  let tip=stage.hint;
  if(n===0&&!touchMode)tip='WASD или стрелки · X тормоз · R возврат';
- if(n===1&&car.x< -71)tip=car.z< -29?'Направо к огням':'Выровняйся и держи прямо';
+ if(n===1){
+   if(car.z< -29)tip=car.x< -75?'С балки направо':'К зелёным огням';
+   else if(car.z< -17)tip='Держи прямо по балке';
+   else if(car.x< -68)tip='Направо на узкую балку';
+ }
  if(n===2||n===6)tip=car.grounded?(touchMode?'Прыжок у белой полосы':'Пробел у белой полосы'):'Держи прямо!';
  if(n===2&&car.x> -31.5)tip='После посадки поверни направо';
  if(n===3){
-   if(car.x< -29&&car.z< -4)tip=sim.swingClear?'Газ! Груз уходит в сторону':'У полосы жди зелёного света';
    if(car.z>=-4)tip='Дальше по стрелкам к турбо';
+   else if(car.x< -31&&car.z> -13&&Math.cos(car.yaw)>.75){
+     if(car.z> -8.5&&car.vz>6)tip='Прямо под маятником!';
+     else tip=sim.swingClear?'Газ! Груз уходит в сторону':'У полосы жди зелёного света';
+   }else if(car.x< -24)tip='Налево к стоп-линии';
  }
  if(n===4)tip=car.boosting||!car.grounded?'Держи прямо!':!car.boostCharges?'Вернись к чекпоинту за турбо':(touchMode?'Турбо':'Shift')+' на бирюзовых стрелках';
  if(n===5){
    if(car.cannonReady){
      const t=GarageArena.targets[0],left=ang(Math.atan2(t.x-car.x,t.z-car.z)-car.yaw)>0;
-     tip=car.aimTarget===0?(touchMode?'Пушка':'F')+' · После выстрела '+limit+' с до ворот':
+     if(Math.abs(car.x-GarageArena.sprint.x)>2.6)tip='Выровняйся по центру жёлтой полосы';
+     else tip=car.aimTarget===0?(touchMode?'Пушка':'F')+' · После выстрела '+limit+' с до ворот':
        (left?'← Налево':'Направо →')+' к фиолетовой мишени';
    }
    else if(!timed)tip='Дождись моста';
    else if(car.z>12)tip='Пересеки мост и поверни направо';
-   else if(car.x<69&&car.z>0)tip='Направо вдоль жёлтой кромки';
-   else tip=car.z> -13?'Два поворота налево':'Успей в ворота!';
+   else if(car.x<56&&car.z>0)tip='Направо вдоль жёлтой кромки';
+   else if(car.z>0)tip='Впереди два левых поворота';
+   else if(car.x>73&&Math.sin(car.yaw)>-.81)tip='Ещё раз налево, к воротам';
+   else tip='Успей в ворота!';
  }
- if(n===6&&car.x<28){
-   if(car.x>17&&car.z> -26)tip='Направо к выдвижной платформе';
-   else if(car.z<= -28)tip=sim.slide===0?'Прямо к огням':'Остановись и дождись совмещения';
+ if(n===6&&car.x<28&&car.grounded){
+   if(car.z<= -28)tip=sim.slide===0?'Прямо к огням':'Остановись и дождись совмещения';
+   else if(car.x>17||Math.cos(car.yaw)>-.78)tip='Направо к выдвижной платформе';
+   else if(car.z< -26&&car.vz< -6&&sim.slide===0)tip='Прямо к огням';
    else tip=sim.slideClear?'Газ! Платформа на месте':'У полосы жди зелёного света';
  }
  if(n===7){
@@ -1003,7 +1021,10 @@ if(mode==='play'){activeInput=modal.open?{}:(guest?inputs():simInput());if(guest
 else{const other=n?.inputs()||{};for(const [id,d] of Object.entries(other)){if(d.recover&&!remoteRecover[id])sim.recover(Number(id));remoteRecover[id]=d.recover}sim.step(dt,activeInput,other);const events=sim.events.splice(0);if(n?.role==='host')netEvents.push(...events);processEvents(events);if(sim.winner>=0)finish()}
 A.frame(sim.cars[me()],activeInput.throttle||0,sim.cars);skids.tick(sim.cars);for(let c of sim.cars){if(c.grounded&&Math.abs(c.speed)>4&&(c.surface==='gravel'||c.boosting)&&Math.random()<dt*12)fxBag.burst(c,1)}}
 if(n?.role==='host'){netClock+=dt;if(netClock>=.05||mode==='done')sendWorld()}
-updateModel(dt);director(dt);fxBag.tick(dt);clockUI+=dt;if(clockUI>=.07){clockUI=0;updateUI()}if(visualClock>calloutUntil)$('#callout').classList.remove('show');cam.updateMatrixWorld();const minRatio=guest ? .65 : .8;
+updateModel(dt);director(dt);fxBag.tick(dt);clockUI+=dt;
+// Change the driving instruction in the same frame as the physical signal.
+if(clockUI>=.07||(solo()&&(swingSignal!==sim.swingClear||deckSignal!==sim.slideClear))){clockUI=0;updateUI()}
+if(visualClock>calloutUntil)$('#callout').classList.remove('show');cam.updateMatrixWorld();const minRatio=guest ? .65 : .8;
  if(raw>(guest ? .036 : .048)&&raw<.8)perfSlow+=dt;
  else perfSlow=Math.max(0,perfSlow-dt*.24);
  if(perfSlow>2.7){
