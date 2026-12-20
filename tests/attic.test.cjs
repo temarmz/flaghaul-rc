@@ -68,12 +68,19 @@ for(let model=0;model<4;model++)test('complete the entire single route with '+Ga
   assert.equal(s.checkpoint,2);
   go([-13,-40,c=>({jump:c.x>-40.7})]);
   assert.equal(s.checkpoint,3);
-  go([-15,-14],[-33,-14],[-35,-9]);
-  face(s,-35,7);
-  // Start accelerating as the pendulum moves away from the centre.
-  waitFor(s,()=>Math.abs(s.swing)<2,5);
-  waitFor(s,()=>Math.abs(s.swing)>4,2);
-  go([-35,5],[-33,9],[-23,12],[-22,39]);
+  function cross(i){
+    const w=GarageAttic.weights[i];
+    go([w.x,w.z-7.5]);
+    face(s,w.x,w.z+6);
+    waitFor(s,()=>s.signals&(1<<i),w.period);
+    go([w.x,w.z+5.5]);
+  }
+  cross(0);
+  go([-15,-16],[-33,-15]);
+  cross(1);
+  go([-33,9],[-23,12]);
+  cross(2);
+  go([-22,39]);
   assert.equal(c.boostCharges,1);
   go([49,39,c=>({boostUse:c.x>=-8})]);
   openBridge(s);
@@ -84,14 +91,14 @@ for(let model=0;model<4;model++)test('complete the entire single route with '+Ga
   t.diagnostic('Timed section: '+s.sprintTime.toFixed(2)+' s');
   go([15,-21.5,c=>({jump:c.x<37.7})],[13,-25]);
   face(s,13,-48);
-  // Observe a full away/return cycle so the crossing starts on green.
-  waitFor(s,()=>s.slide!==0,6);
-  waitFor(s,()=>s.slide===0,6);
-  go([13,-48]);
+  waitFor(s,()=>s.ferry==='boarding',4);
+  go([13,-34]);
+  waitFor(s,()=>s.ferry==='docked',4);
+  go([25,-48]);
   assert.equal(s.checkpoint,7);
-  go([36,-48]);
-  waitFor(s,()=>s.balance===1,1);
-  go([63,-48]);
+  go([45,-48]);
+  waitFor(s,()=>s.balance===1,2);
+  go([59,-48],[66.5,-54.4],[69.5,-54.4],[76,-48],[84,-48]);
   assert.equal(s.winner,0);
   assert.equal(s.falls,0);
   assert.equal(s.timeouts,0);
@@ -122,7 +129,7 @@ test('the full ribbon width supports tyres, even in tight concave bends',()=>{
 });
 
 test('a pendulum strike knocks the truck off and retries the same section',()=>{
-  const s=run(),p=GarageAttic.pendulum;
+  const s=run(),p=GarageAttic.weights[1];
   s.checkpoint=3;s.recover();
   Object.assign(s.cars[0],{x:p.x,z:p.z});
   s.step(1/60);
@@ -135,19 +142,36 @@ test('a pendulum strike knocks the truck off and retries the same section',()=>{
   assert.equal(s.cars[0].x,GarageAttic.checkpoints[3].x);
 });
 
-test('the sliding deck carries a parked truck and vacates its previous position',()=>{
+test('ferry needs a stop, carries the car, and returns after a fall',()=>{
   const course=GarageAttic.createCourse(),s=course.createRun();
-  const {x,near,far,travel,period}=course.slider,z=(near+far)/2;
+  const {x,near,far,travel}=course.slider,z=(near+far)/2;
   s.checkpoint=6;s.recover();
   const c=s.cars[0];
-  Object.assign(c,{x,z});
-  waitFor(s,()=>s.slide===travel,period);
+  Object.assign(c,{x,z:near+2,yaw:Math.PI});
+  waitFor(s,()=>s.ferry==='boarding',4);
+  c.z=z+3;
+  for(let i=0;i<90;i++)s.step(1/60);
+  assert.equal(s.park,0);
+  c.z=z;
+  waitFor(s,()=>s.ferry==='moving',1);
+  assert.equal(s.slide<.01,true);
+  waitFor(s,()=>s.ferry==='docked',4);
   assert.ok(Math.abs(c.x-x-travel)<.001);
   assert.equal(course.height(c.x,z),0);
   assert.equal(course.height(x,z),course.voidY);
-  waitFor(s,()=>s.slide===0,period);
-  assert.ok(Math.abs(c.x-x)<.001);
-  assert.equal(s.falls,0);
+  c.x=x;
+  waitFor(s,()=>s.falls===1&&!s.fall,2);
+  assert.equal(s.ferry,'waiting');
+  assert.equal(s.checkpoint,6);
+});
+
+test('a straight run across the ferry falls short of checkpoint seven',()=>{
+  const s=run();s.checkpoint=6;s.recover();
+  Object.assign(s.cars[0],{x:13,z:-25,yaw:Math.PI});
+  waitFor(s,()=>s.ferry==='boarding',4);
+  for(let i=0;i<110;i++)s.step(1/60,{throttle:1});
+  assert.equal(s.falls,1);
+  assert.equal(s.checkpoint,6);
 });
 
 test('falling at any checkpoint restores its safe heading, equipment and position',()=>{
@@ -234,7 +258,7 @@ test('missing the deadline resets only the timed section and restores the shot',
 
 test('the flag cannot skip checkpoints and the balance gate prevents a full-speed finish',()=>{
   const s=run();
-  Object.assign(s.cars[0],{x:63,z:-48});
+  Object.assign(s.cars[0],{x:84,z:-48});
   s.step(.1);
   assert.equal(s.winner,-1);
   assert.equal(s.checkpoint,0);
@@ -243,19 +267,20 @@ test('the flag cannot skip checkpoints and the balance gate prevents a full-spee
   assert.equal(s.winner,-1);
   assert.equal(s.balance,0);
   assert.ok(s.cars[0].x<GarageAttic.tilt.gate);
-  while(s.cars[0].x>36&&s.time<8)s.step(1/60,{throttle:-1});
+  while(s.cars[0].x>45&&s.time<8)s.step(1/60,{throttle:-1});
   for(let i=0;i<60;i++)s.step(1/60,{brake:true});
-  assert.equal(s.balance,1);
-  drive(s,63,-48);
-  assert.equal(s.winner,0);
+  assert.ok(s.balance<1);
+  waitFor(s,()=>s.balance===1,1);
+  for(let i=0;i<150;i++)s.step(1/60,{throttle:1});
+  assert.equal(s.falls,1);
 });
 
 test('both ends of each green signal allow a standing start with reaction time',()=>{
-  const {pendulum,slider}=GarageAttic;
+
   for(let model=0;model<4;model++){
-    for(const platform of [false,true]){
-      const s=run(model),green=()=>platform?s.slideClear:s.swingClear;
-      const period=platform?slider.period:pendulum.period;
+    for(const [i,w] of GarageAttic.weights.entries()){
+      const s=run(model),green=()=>s.signals&(1<<i);
+      const period=w.period;
       let first=-1,last=-1;
       for(let tick=0;tick<period*90;tick++){
         s.step(1/90);
@@ -269,18 +294,49 @@ test('both ends of each green signal allow a standing start with reaction time',
       assert.ok(last-first>=45,'green must last at least half a second');
       for(const start of [first,last])for(const offset of [-1,1]){
         s.reset([model]);
-        s.checkpoint=platform?6:3;
+        s.checkpoint=3;
         s.recover();
-        const c=s.cars[0],x=(platform?slider.x:pendulum.x)+offset;
-        Object.assign(c,{x,z:platform?slider.near+3.4:pendulum.z-8.4,yaw:platform?Math.PI:0});
+        const c=s.cars[0],x=w.x+offset;
+        Object.assign(c,{x,z:w.z-8.4,yaw:0});
         for(let i=0;i<start;i++)s.step(1/90);
         assert.ok(green());
         s.step(.2,{brake:true});
-        for(let i=0;i<145;i++)s.step(1/90,{throttle:1});
-        assert.equal(s.falls,0);
-        assert.ok(platform?c.z<slider.far:c.z>pendulum.z+3);
-        assert.ok(Math.abs(c.x-x)<.1,'truck crossed before the drawer moved');
+        for(let i=0;i<115;i++)s.step(1/90,{throttle:1});
+        assert.equal(s.falls,0,JSON.stringify({model,i,start,offset,x:c.x,z:c.z,time:s.time}));
+        assert.ok(c.z>w.z+3);
+        assert.ok(Math.abs(c.x-x)<.1);
       }
     }
   }
+});
+
+test('two hanging wheels allow a brief correction but cannot ride the edge',()=>{
+  const s=run();
+  s.checkpoint=7;s.recover();
+  const c=s.cars[0];
+  Object.assign(c,{x:39,z:-46.8});
+  s.step(.1);
+  assert.ok(s.edgeTime>0&&!s.fall);
+  c.z=-48;
+  s.step(.1);
+  assert.equal(s.edgeTime,0);
+  c.z=-46.8;
+  s.step(.2);
+  assert.equal(s.falls,1);
+  waitFor(s,()=>!s.fall,1);
+  assert.equal(s.checkpoint,7);
+  assert.equal(s.edgeTime,0);
+});
+
+test('moving out of the balance plate cancels partial progress',()=>{
+  const s=run();
+  s.checkpoint=7;s.recover();
+  const c=s.cars[0],t=GarageAttic.tilt;
+  c.x=t.x;
+  for(let i=0;i<60;i++)s.step(1/60);
+  assert.ok(s.balance>.7&&s.balance<1);
+  c.x=t.x+t.zone+.05;
+  s.step(.1);
+  assert.equal(s.balance,0);
+  assert.equal(s.gateLift,0);
 });

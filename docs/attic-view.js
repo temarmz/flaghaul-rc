@@ -463,15 +463,16 @@ globalThis.buildAttic=function(T,scene,course){
     arrow(p.x+dx*3.4,.085,p.z+dz*3.4,p.yaw,teal,1.25);
   }
   const routeMarks=[[-72,35,PI],[-64,24,2.4],[-59,-6,PI],[-69,-12,-PI/2],[-80,-25,PI],[-72,-40,PI/2],
-    [-13,-26,0],[-24,-16,-PI/2],[-35,4,0],[-22,22,0],[49,9,PI],[60,4,PI/2],[70,4,PI/2],
-    [80,-7,PI],[71,-20,-PI/2],[44,-20,-PI/2],[21,-20,-PI/2]];
-  for(const [x,z,yaw] of routeMarks)arrow(x,.046,z,yaw,teal,.92);
+    [-24,-16,-PI/2],[-35,4,0],[49,9,PI],[60,4,PI/2],[70,4,PI/2],
+    [80,-7,PI],[71,-20,-PI/2],[44,-20,-PI/2],[21,-20,-PI/2],[63,-51.5,2.28],[73,-51.5,.86]];
+  for(const [x,z,yaw] of routeMarks)arrow(x,.046,z,yaw,teal,z< -48?.72:.92);
   for(const j of course.jumps){
-    stripe(j.x-j.dir*.34,.03,j.z,6,PI/2);
-    box(dark,j.x-j.dir*2.7,.025,j.z,1.18,.042,5.95,0);
-    stripe(j.x-j.dir*2.7,.075,j.z,6,PI/2,false);
+    const width=j.dir===1?6:5;
+    stripe(j.x-j.dir*.34,.03,j.z,width,PI/2);
+    box(dark,j.x-j.dir*2.7,.025,j.z,1.18,.042,width-.05,0);
+    stripe(j.x-j.dir*2.7,.075,j.z,width,PI/2,false);
     arrow(j.x-j.dir*5,.07,j.z,j.dir*PI/2,teal,1.12);
-    for(const s of [-1,1])led(0xffcd39,j.x+j.dir*7.55,.1,j.z+2.86*s,.48,.25,.48);
+    for(const s of [-1,1])led(0xffcd39,j.x+j.dir*7.55,.1,j.z+(j.dir===1?2.86:2.28)*s,.48,.25,.48);
   }
   for(let i=0;i<4;i++)arrow(-8+3*i,.075,39,PI/2,0x04bba5,1.65);
   for(let i=0;i<3;i++){
@@ -507,29 +508,32 @@ globalThis.buildAttic=function(T,scene,course){
   chevron(9.25,-20,PI/2,true);
   // Suspended shop weight. The rigid rod, bob and collision centre all use
   // the same radius and angle. Signals flash on the safe side of the stop line.
-  const pend=course.pendulum,weight=group(world,pend.x,pend.axle,pend.z);
-  const pendulumSignals=[];
-  for(const side of [-1,1]){
-    box(teal,pend.x+side*9.7,-6,pend.z,.64,38,.68);
-    box(gold,pend.x+side*9.7,12.9,pend.z,1.08,1.1,1.21);
-    const x=pend.x+side*4.32,z=pend.z-6.5;
-    box(dark,x,-.1,z,.7,2.4,.74);
-    pendulumSignals.push(solid(world,sphere,red,x,1.18,z,.78,.78,.78,true));
-  }
-  box(teal,pend.x,pend.axle,pend.z,20.4,.75,1);
-  part(cylinder,flat,brass,pend.x,pend.axle,pend.z,1.53,1.42,1.53,0,PI/2);
-  stripe(pend.x,.06,pend.z-6.5,7.8,0);
-  // Repeat the lamps in the road where a narrow chase camera cuts off the posts.
-  pendulumSignals.push(solid(world,cube,red,pend.x,.074,pend.z-6.04,7.36,.06,.24,true));
-  solid(weight,cylinder,dark,0,-pend.length/2,0,.24,pend.length,.24);
-  solid(weight,cylinder,steel,0,-pend.length+1.52,0,.84,.83,.84);
-  const bob=group(weight,0,-pend.length,0);
-  solid(bob,sphere,0xb02f1d,0,0,0,3.54,3.54,3.54);
-  solid(bob,cylinder,0x292d2d,0,0,0,3.57,.96,3.57);
-  for(const side of [-1,1]){
-    solid(bob,cylinder,gold,0,side*.44,0,3.59,.12,3.59);
-    solid(bob,cylinder,steel,0,0,side*1.77,.57,.15,.57).rotation.x=PI/2;
-  }
+  const weights=course.weights.map(pend=>{
+    const weight=group(world,pend.x,pend.axle,pend.z);
+    const pendulumSignals=[];
+    for(const side of [-1,1]){
+      box(teal,pend.x+side*9.7,-6,pend.z,.64,38,.68);
+      box(gold,pend.x+side*9.7,12.9,pend.z,1.08,1.1,1.21);
+      const x=pend.x+side*4.32,z=pend.z-6.5;
+      box(dark,x,-.1,z,.7,2.4,.74);
+      pendulumSignals.push(solid(world,sphere,red,x,1.18,z,.78,.78,.78,true));
+    }
+    box(teal,pend.x,pend.axle,pend.z,20.4,.75,1);
+    part(cylinder,flat,brass,pend.x,pend.axle,pend.z,1.53,1.42,1.53,0,PI/2);
+    stripe(pend.x,.06,pend.z-6.5,7.8,0);
+    // Repeat the lamps in the road where a narrow chase camera cuts off the posts.
+    pendulumSignals.push(solid(world,cube,red,pend.x,.074,pend.z-6.04,7.36,.06,.24,true));
+    solid(weight,cylinder,dark,0,-pend.length/2,0,.24,pend.length,.24);
+    solid(weight,cylinder,steel,0,-pend.length+1.52,0,.84,.83,.84);
+    const bob=group(weight,0,-pend.length,0);
+    solid(bob,sphere,0xb02f1d,0,0,0,3.54,3.54,3.54);
+    solid(bob,cylinder,0x292d2d,0,0,0,3.57,.96,3.57);
+    for(const side of [-1,1]){
+      solid(bob,cylinder,gold,0,side*.44,0,3.59,.12,3.59);
+      solid(bob,cylinder,steel,0,0,side*1.77,.57,.15,.57).rotation.x=PI/2;
+    }
+    return {weight,pendulumSignals,pend};
+  });
   // One target releases the only drawbridge. A row of amber lamps on the
   // far gate counts down in sync with the HUD as the player makes the turn.
   const race=course.sprint,target=course.targets[0],gate=group(world,target.x,0,target.z);
@@ -546,7 +550,7 @@ globalThis.buildAttic=function(T,scene,course){
   for(const side of [-1,1]){
     solid(bridge,cube,teal,side*(race.width/2-.08),-.33,-len/2,.22,.77,len);
     solid(bridge,cube,gold,side*(race.width/2-.32),.025,-len/2,.18,.04,len);
-    solid(bridge,cylinder,brass,side*3.16,0,0,.92,.62,.92).rotation.z=PI/2;
+    solid(bridge,cylinder,brass,side*(race.width/2+.24),0,0,.92,.62,.92).rotation.z=PI/2;
   }
   solid(bridge,cylinder,steel,0,-.16,0,.48,6.42,.48).rotation.z=PI/2;
   const chips=Array.from({length:18},(_,i)=>solid(world,cube,i%4?0xd4a15f:0x8c43ae,0,0,0,rand()+.28,.19,.3+rand()*.65));
@@ -569,55 +573,67 @@ globalThis.buildAttic=function(T,scene,course){
     solid(drawer,cube,steel,0,-.47,sign*(depth/2+.02),3.12,.24,.14);
     solid(drawer,cube,dark,0,-.45,sign*(depth/2+.01),3.85,.62,.06);
     const railZ=drawer.position.z+sign*3.87;
-    box(dark,slide.x+slide.travel/2,-1.35,railZ,17.4,.55,.72);
-    box(steel,slide.x+slide.travel/2,-1.04,railZ,17.4,.16,.51);
+    box(dark,slide.x+slide.travel/2,-1.35,railZ,slide.travel+8,.55,.72);
+    box(steel,slide.x+slide.travel/2,-1.04,railZ,slide.travel+8,.16,.51);
     box(teal,slide.x+slide.travel+3.45,-11,railZ,.76,20,.78);
-    const signalX=slide.x+sign*3.64;
+    const signalX=slide.x+sign*(slide.width/2+.37);
     box(dark,signalX,-.11,slide.near,.67,2.18,.74);
     slideLamps.push(solid(world,cylinder,red,signalX,1.34,slide.near,.55,.72,.55,true));
   }
   stripe(slide.x,.05,slide.near+.42,slide.width,0);
   slideLamps.push(solid(world,cube,red,slide.x,.074,slide.near+.88,slide.width-.28,.06,.24,true));
-  for(const z of [-3.6,0,3.6])for(const s of [-1,1]){
+  const parking=[],berth=[];
+  solid(drawer,cube,dark,0,.03,0,slide.width-.72,.05,slide.zone*2);
+  for(const side of [-1,1]){
+    const x=slide.x+slide.travel+side*(slide.width/2+.32);
+    box(dark,x,.35,slide.far,.53,1.56,.53);
+    berth.push(solid(world,cylinder,red,x,1.4,slide.far,.5,.68,.5,true));
+    for(let i=0;i<4;i++)parking.push(solid(drawer,cube,gold,side*1.94,.08,(i-1.5)*.98,.28,.05,.85,true));
+    solid(drawer,cube,gold,0,.08,side*slide.zone,4.14,.05,.13);
+  }
+  berth.push(solid(drawer,cube,red,0,.08,-depth/2+.2,slide.width-.4,.06,.27,true));
+  for(const z of [-3.7,3.7])for(const s of [-1,1]){
     solid(drawer,cube,teal,s*.7,.044,z,1.83,.052,.32).rotation.y=-s*.62;
   }
   // The actual rolling surface and the bubble move with the pivot.
   const t=course.tilt,level=group(world,t.x,t.pivot,t.z);
-  solid(level,cube,0xffab0a,0,-.93,0,30,1.85,t.width);
-  solid(level,cube,0xdeb977,0,-.026,0,29.9,.05,t.width-.48);
+  solid(level,cube,0xffab0a,0,-.93,0,t.half*2,1.85,t.width);
+  solid(level,cube,0xdeb977,0,-.026,0,t.half*2-.1,.05,t.width-.48);
   const bubbles=[];
   for(const sign of [-1,1]){
-    solid(level,cube,dark,sign*14.77,-.94,0,.49,1.89,t.width+.08);
-    solid(level,cube,dark,0,-.9,sign*2.32,6.6,1.45,.12);
-    solid(level,cube,0xb7e624,0,-.89,sign*2.41,6,.86,.12,true);
-    for(const mark of [-.68,.68])solid(level,cube,dark,mark,-.89,sign*2.49,.085,.88,.05);
-    bubbles.push(solid(level,sphere,cream,0,-.91,sign*2.52,1.04,.59,.22,true));
-    for(const k of [-1,1])solid(level,cube,dark,9*k,-.9,sign*2.32,3.9,.92,.11);
-    box(teal,t.x,-3,t.z+sign*2.68,6,1.12,.54);
-    for(const k of [-1,1])box(teal,t.x+k*1.46,-1.85,t.z+sign*2.68,.73,3.7,.58,0,0,-k*.96);
+    solid(level,cube,dark,sign*(t.half-.23),-.94,0,.49,1.89,t.width+.08);
+    solid(level,cube,dark,0,-.9,sign*1.82,6.6,1.45,.12);
+    solid(level,cube,0xb7e624,0,-.89,sign*1.91,6,.86,.12,true);
+    for(const mark of [-.68,.68])solid(level,cube,dark,mark,-.89,sign*1.99,.085,.88,.05);
+    bubbles.push(solid(level,sphere,cream,0,-.91,sign*2.02,1.04,.59,.22,true));
+    for(const k of [-1,1])solid(level,cube,dark,9*k,-.9,sign*1.82,3.9,.92,.11);
+    box(teal,t.x,-3,t.z+sign*2.18,6,1.12,.54);
+    for(const k of [-1,1])box(teal,t.x+k*1.46,-1.85,t.z+sign*2.18,.73,3.7,.58,0,0,-k*.96);
   }
   support(t.x,t.z);
   part(cylinder,flat,steel,t.x,-.52,t.z,1.14,6.12,1.14,0,PI/2);
-  for(const x of [25,31,41,47]){
+  for(const x of [35,40,50,56]){
     solid(level,cube,0x493720,x-t.x,.025,0,.18,.04,1.1);
   }
   // Rubber pressure plate and a striped arm on the high end of the level.
-  solid(level,cube,0x243633,0,.025,0,2*t.zone,.055,4.14);
+  solid(level,cube,0x243633,0,.025,0,2*t.zone,.055,t.width-.25);
   const plate=[];
   for(const sign of [-1,1]){
-    plate.push(solid(level,cube,gold,sign*(t.zone-.13),.07,0,.24,.055,4,true));
-    plate.push(solid(level,cube,gold,0,.07,sign*1.93,2*t.zone,.055,.15,true));
-    solid(level,cube,dark,t.gate-t.x,.57,sign*2.35,.61,1.28,.6);
+    plate.push(solid(level,cube,gold,sign*(t.zone-.13),.07,0,.24,.055,t.width-.4,true));
+    plate.push(solid(level,cube,gold,0,.07,sign*1.53,2*t.zone,.055,.15,true));
+    solid(level,cube,dark,t.gate-t.x,.57,sign*1.85,.61,1.28,.6);
   }
-  const arm=group(level,t.gate-t.x,1.1,-2.36);
-  for(let i=0;i<8;i++)solid(arm,cube,i%2?cream:red,0,0,(i+.5)*.59,.31,.52,.59);
-  for(let i=0;i<10;i++)for(let j=0;j<2;j++)box((i+j)%2?dark:cream,55+j,.046,t.z+i-4.5,1,.04,1);
+  const balanceBars=[];
+  for(let i=0;i<8;i++)balanceBars.push(solid(level,cube,gold,(i-3.5)*.37,.065,0,.26,.055,2.25,true));
+  const arm=group(level,t.gate-t.x,1.1,-1.86);
+  for(let i=0;i<8;i++)solid(arm,cube,i%2?cream:red,0,0,(i+.5)*.465,.31,.52,.465);
+  for(let i=0;i<10;i++)for(let j=0;j<2;j++)box((i+j)%2?dark:cream,78+j,.046,t.z+i-4.5,1,.04,1);
   for(const sign of [-1,1]){
-    box(teal,69,2.1,t.z+sign*5,.62,4.2,.62);
-    led(gold,69,4.36,t.z+sign*5,.7,.4,.7);
+    box(teal,89,2.1,t.z+sign*5,.62,4.2,.62);
+    led(gold,89,4.36,t.z+sign*5,.7,.4,.7);
   }
   const finish=mesh(new T.TorusGeometry(4.4,.16,8,64),new T.MeshBasicMaterial({color:gold}));
-  finish.rotation.x=PI/2;finish.position.set(63,.08,-48);
+  finish.rotation.x=PI/2;finish.position.set(84,.08,-48);
   for(const [mat,geometries] of batches)for(const [g,items] of geometries){
     const batch=new T.InstancedMesh(g,mat,items.length);
     items.forEach(([matrix,col],i)=>{batch.setMatrixAt(i,matrix);batch.setColorAt(i,col);});
@@ -638,11 +654,16 @@ globalThis.buildAttic=function(T,scene,course){
       const color=run.checkpoint>=6?mint:run.remaining<=i?0x49392a:run.remaining<3?red:gold;
       lamp.material.color.setHex(color);
     });
-    weight.rotation.z=Math.asin(run.swing/pend.length);
-    weight.visible=aerial||run.checkpoint!==3||driver.z<pend.z+1||driver.z>pend.z+14;
-    for(const light of pendulumSignals)light.material.color.setHex(run.swingClear?mint:stopRed);
+    weights.forEach(({weight,pendulumSignals,pend},i)=>{
+      weight.rotation.z=Math.asin(run.swings[i]/pend.length);
+      weight.visible=aerial||run.checkpoint!==3||Math.abs(driver.x-pend.x)>8||driver.z<pend.z+1||driver.z>pend.z+14;
+      for(const light of pendulumSignals)light.material.color.setHex((run.signals&(1<<i))?mint:stopRed);
+    });
     drawer.position.x=slide.x+run.slide;
-    for(const light of slideLamps)light.material.color.setHex(run.slideClear?mint:stopRed);
+    for(const light of slideLamps)light.material.color.setHex(run.ferry==='boarding'?mint:stopRed);
+    for(const lamp of berth)lamp.material.color.setHex(run.ferry==='docked'?mint:run.ferry==='moving'?gold:stopRed);
+    for(const [i,lamp] of parking.entries())lamp.material.color.setHex(run.park*8>=i+1?mint:gold);
+    for(const [i,lamp] of balanceBars.entries())lamp.material.color.setHex(run.balance*8>=i+1?mint:0x73684e);
     for(const {id,lamps} of stations){
       const active=id===run.checkpoint+1;
       for(const lamp of lamps)lamp.material.color.setHex(active?mint:id<=run.checkpoint?gold:0x425453);
