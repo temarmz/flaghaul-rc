@@ -283,11 +283,11 @@ function updateModel(dt){
  drawnBall=guest&&sim.ball?guestMotion.ball()||sim.ball:sim.ball;
  if(solo())trackView.environment.userData.animate(visualClock,sim,mode==='countdown'&&cd>introLength-shotTime);
  else trackView.environment.userData.animate?.(visualClock,drawnBall);
- powerVisual.update(sim.pickups,sim.shots,visualClock,guest?easeCars:sim.cars);
+ powerVisual.update(sim.pickups,sim.shots,visualClock,guest?easeCars:sim.cars,cam.position);
  for(let i=0;i<visuals.length;i++){const draw=guest?easeCars[i]:sim.cars[i];
  GarageTrucks.update(visuals[i],draw,dt,visualClock,sim.owner===i,charge)}
  updateWheelContacts(visuals);
- flag.visible=!race()&&sim.owner<0;if(flag.visible){flag.scale.setScalar(solo()?2.45:1);flag.rotation.y=solo()?Math.PI/2:0;flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
+ flag.visible=!race()&&sim.owner<0;if(flag.visible){flag.scale.setScalar(solo()?2.45:1.55);flag.rotation.y=solo()?Math.PI/2:Math.atan2(cam.position.x-sim.flag.x,cam.position.z-sim.flag.z)+.16;flag.position.set(sim.flag.x,sim.flag.y,sim.flag.z);flag.userData.animate?.(visualClock,1.8)}}
 const vec={};
 function point(n){return vec[n]||(vec[n]=new THREE.Vector3())}
 // Keep the sight line from the bed to the camera inside the same passage.
@@ -487,10 +487,10 @@ function atticRadar(c){
  for(const r of course.roads){
    if(r.type==='slider'||r.type==='bridge')continue;
    c.lineWidth=r.width;c.lineJoin='round';
-   c.strokeStyle=r.type==='balance'?'#f7b237':r.type==='ramp'?'#38dcc9':r.type==='sprint'?'#e4ad55':'#a48b6b';
+   c.strokeStyle='#665f55';
    c.beginPath();r.points.forEach(([x,z],i)=>i?c.lineTo(x,z):c.moveTo(x,z));c.stroke();
  }
- c.fillStyle='#cfb792';
+ c.fillStyle='#807666';
  for(const p of course.pads)c.fillRect(p.x-p.w/2,p.z-p.d/2,p.w,p.d);
  c.restore();
 }
@@ -498,6 +498,12 @@ function drawRun(){
  mctx.drawImage(radarFloor,0,0);mctx.save();
  mctx.translate(116,89);mctx.scale(116/GarageArena.bounds.x,89/GarageArena.bounds.z);
  const c=sim.cars[0],{sprint,slider,weights}=GarageArena;
+ mctx.lineJoin='round';mctx.strokeStyle='#7edcca';
+ for(const r of GarageArena.roads){
+   if(r.stage!==sim.checkpoint||r.type==='slider'||r.type==='bridge')continue;
+   mctx.lineWidth=r.width;mctx.beginPath();
+   r.points.forEach(([x,z],i)=>i?mctx.lineTo(x,z):mctx.moveTo(x,z));mctx.stroke();
+ }
  mctx.fillStyle=sim.bridge===1?'#5df2d0':'#735182';
  mctx.fillRect(sprint.x-sprint.width/2,sprint.end,sprint.width,sprint.lip-sprint.end);
  mctx.fillStyle=['boarding','docked'].includes(sim.ferry)?'#5df2d0':'#ec9a52';
@@ -508,13 +514,14 @@ function drawRun(){
  });
  for(const p of GarageArena.checkpoints){
    const next=p.id===sim.checkpoint+1;
-   mctx.fillStyle=p.id===8?'#ffd336':next?'#63ffde':p.id<=sim.checkpoint?'#ffcf42':'#384441';
+   mctx.fillStyle=p.id===8?'#ffd336':next?'#63ffde':p.id<=sim.checkpoint?'#8aaba4':'#384441';
    mctx.beginPath();mctx.arc(p.x,p.z,next?4.6:2.5,0,2*Math.PI);mctx.fill();
    if(next){mctx.strokeStyle='#152e2d';mctx.lineWidth=1.5;mctx.stroke();}
  }
- mctx.translate(c.x,c.z);mctx.rotate(-c.yaw);
+ mctx.translate(c.x,c.z);mctx.rotate(c.yaw);
+ const scale=Math.max(1,145/(map.clientWidth||145));mctx.scale(scale,scale);
  mctx.beginPath();mctx.moveTo(0,7);mctx.lineTo(-4.3,-4.5);mctx.lineTo(0,-3);mctx.lineTo(4.3,-4.5);mctx.closePath();
- mctx.strokeStyle='#101b1a';mctx.lineWidth=1.35;mctx.fillStyle='#fff';mctx.fill();mctx.stroke();mctx.restore();
+ mctx.strokeStyle='#101b1a';mctx.lineWidth=1.9;mctx.fillStyle='#fff';mctx.fill();mctx.stroke();mctx.restore();
 }
 function makeRadarFloor(){
  const s=document.createElement('canvas');s.width=232;s.height=178;
@@ -630,7 +637,7 @@ function drawRadar(){
    mctx.fill();mctx.stroke();
  }
  for(let i=sim.cars.length-1;i>=0;i--){
-   const car=sim.cars[i];
+   const car=sim.cars[(me()+i)%sim.cars.length];
    symbolAt(car);
    if(car.id===sim.owner){
      mctx.arc(0,0,5.9,0,Math.PI*2);mctx.lineWidth=2.8;mctx.stroke();
@@ -639,7 +646,7 @@ function drawRadar(){
    }
    mctx.fillStyle=car.id===me()?'#fff':playerColors[car.id];
    if(car.id===me()){
-     mctx.rotate(-car.yaw);
+     mctx.rotate(car.yaw);mctx.scale(1.35,1.35);
      mctx.moveTo(0,-4.8);mctx.lineTo(3.5,3.3);mctx.lineTo(0,1.9);mctx.lineTo(-3.5,3.3);mctx.closePath();
    }else mctx.arc(0,0,2.9,0,Math.PI*2);
    mctx.fill();mctx.stroke();

@@ -14,37 +14,24 @@
     }
 
     const cyan=new T.Color(0x53f1dd),purple=new T.Color(0xce9bff);
-    const luminous=(color)=>new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.55,roughness:.36,metalness:.18});
-    const chevrons=[-.27,.16].map(y=>{
+    const enamel=color=>new T.MeshBasicMaterial({color,toneMapped:false});
+    const disc=batch('Pickup backing',new T.CylinderGeometry(.81,.81,.14,36).rotateX(Math.PI/2),enamel(0x12212b));
+    const hoops=batch('Pickup rims',new T.TorusGeometry(.735,.048,6,36),enamel(0xffffff));
+    const stamp=shapes=>new T.ExtrudeGeometry(shapes,{depth:.04,bevelEnabled:false}).translate(0,0,.074);
+    const arrows=[-.32,.10].map(y=>{
       const s=new T.Shape();
-      s.moveTo(-.53,y-.16);s.lineTo(0,y+.24);s.lineTo(.53,y-.16);
-      s.lineTo(.53,y+.06);s.lineTo(0,y+.46);s.lineTo(-.53,y+.06);
-      s.closePath();return s;
+      s.moveTo(-.47,y-.12);s.lineTo(0,y+.19);s.lineTo(.47,y-.12);
+      s.lineTo(.47,y+.12);s.lineTo(0,y+.43);s.lineTo(-.47,y+.12);s.closePath();
+      return s;
     });
-    const boostShape=new T.ExtrudeGeometry(chevrons,{depth:.23,bevelEnabled:true,bevelSegments:1,bevelSize:.038,bevelThickness:.038});
-    boostShape.translate(0,-.07,-.115);
-    const boost=batch('Turbo chevrons',boostShape,luminous(0x2cd8bc));
-    const cell=batch('Pulse crystals',new T.OctahedronGeometry(.46,0),luminous(0xb78af5));
-    const hoops=batch('Pickup frames',new T.TorusGeometry(.7,.058,6,36),
-      new T.MeshBasicMaterial({color:0xffffff,toneMapped:false}),2*capacity);
-
-    const auraMaterial=new T.ShaderMaterial({
-      transparent:true,depthWrite:false,
-      vertexShader:`varying vec3 tint;varying float rim;
-        void main(){
-          mat4 mv=modelViewMatrix*instanceMatrix;vec4 eye=mv*vec4(position,1.);
-          vec3 n=normalize(mat3(mv)*normal);
-          rim=pow(1.-clamp(dot(n,normalize(-eye.xyz)),0.,1.),2.5);
-          tint=instanceColor;gl_Position=projectionMatrix*eye;
-        }`,
-      fragmentShader:`varying vec3 tint;varying float rim;
-        void main(){
-          gl_FragColor=vec4(tint,.035+.57*rim);
-          #include <colorspace_fragment>
-        }`
-    });
-    const aura=batch('Pickup auras',new T.SphereGeometry(.97,18,12),auraMaterial);
-    aura.setColorAt(0,cyan);
+    const boost=batch('Turbo chevrons',stamp(arrows),enamel(cyan));
+    const barrel=new T.Shape();
+    barrel.moveTo(-.27,.02);barrel.lineTo(.3,.47);barrel.lineTo(.49,.22);
+    barrel.lineTo(-.08,-.18);barrel.closePath();
+    const wheel=new T.Shape();wheel.absarc(-.24,-.19,.18,0,Math.PI*2);
+    const base=new T.Shape();base.moveTo(0,-.17);base.lineTo(.31,-.17);
+    base.lineTo(.38,-.34);base.lineTo(-.03,-.34);base.closePath();
+    const cell=batch('Cannon emblem',stamp([barrel,wheel,base]),enamel(purple));
     const shotMaterial=new T.MeshBasicMaterial({color:0xffe6ff,toneMapped:false});
     const bolt=batch('Pulse shot cores',new T.IcosahedronGeometry(1,1),shotMaterial,32);
     const trailShape=new T.ConeGeometry(1,1,10);
@@ -63,21 +50,18 @@
       if(color)mesh.setColorAt(mesh.count,color);
       mesh.count++;
     }
-    function update(pickups,shots,time,cars=[]) {
+    function update(pickups,shots,time,cars=[],eye) {
       for(const mesh of batches)mesh.count=0;
       for(const item of pickups){
         if(item.cooldown>0)continue;
         const phase=time*1.65+item.id*1.39,y=item.y+1.23+.14*Math.sin(phase);
         const isBoost=item.type==='boost',color=isBoost?cyan:purple;
-        place(aura,item.x,y,item.z,0,0,0,1,1,1,color);
-        if(isBoost){
-          place(boost,item.x,y,item.z,phase,0,0,1,1,1);
-          place(hoops,item.x,y,item.z,phase,0,0,1.05,1.05,.95,color);
-        }else{
-          place(cell,item.x,y,item.z,-phase,.21,.23,1,1.30,1);
-          place(hoops,item.x,y,item.z,phase,.78,.26,1,1,1,color);
-          place(hoops,item.x,y,item.z,phase,-.78,-.26,1,1,1,color);
-        }
+        // Face the chase camera so the symbol cannot rotate edge-on.
+        const yaw=eye?Math.atan2(eye.x-item.x,eye.z-item.z):0;
+        const pitch=eye?-Math.atan2(eye.y-y,Math.hypot(eye.x-item.x,eye.z-item.z)):0;
+        place(disc,item.x,y,item.z,yaw,pitch,0,1,1,1);
+        place(hoops,item.x,y,item.z,yaw,pitch,0,1,1,1,color);
+        place(isBoost?boost:cell,item.x,y,item.z,yaw,pitch,0,1,1,1);
       }
       for(const c of cars)if(c.boosting){
         const length=1.65+.22*Math.sin(time*28+c.id);

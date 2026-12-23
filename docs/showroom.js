@@ -9,7 +9,6 @@ window.GarageShowroom={
       index=i;
       const number=String(i+1).padStart(2,'0');
       $('#truck-name').textContent=models[i].name;
-      $('#race-number').textContent=number;
       $('#truck-id').textContent='RC–'+number;
       const {role,speed,drive,turn}=models[i];
       $('#finish-name').textContent=role;

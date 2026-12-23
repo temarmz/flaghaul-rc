@@ -217,6 +217,14 @@
           quad(lipA,lipB,vb,va,k%3===0?0x323d40:0xf7c569);
         }
       }
+      // Paint follows the curved launch surface. Leave the landing side plain.
+      const ink=(x,t)=>{const v=corner(x,t);v.y+=.028;return v;};
+      for(const t of [.34,.59])for(const sign of [-1,1]){
+        const edge=sign*j.w*.27;
+        quad(ink(edge,t),ink(0,t+.105),ink(0,t+.183),ink(edge,t+.078),0xfff0cc);
+      }
+      const half=j.w*.46;
+      quad(ink(-half,.936),ink(-half,.974),ink(half,.974),ink(half,.936),0xfff0cc);
       const left=corner(-j.w/2,1),right=corner(j.w/2,1);
       quad(foot(left),left,right,foot(right),0x74624b);
     }

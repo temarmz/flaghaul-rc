@@ -421,7 +421,7 @@ globalThis.buildAttic=function(T,scene,course){
         support(x+a*(w/2-2.2),z+b*(d/2-2.2));
       }
     }
-    if(id===8)continue;
+    if(!id||id===8)continue;
     const face=new T.PlaneGeometry(3.12,3.12),uv=face.attributes.uv;
     for(let k=0;k<4;k++){
       uv.setXY(k,(id%4+.01+.98*uv.getX(k))/4,(1-Math.floor(id/4)+.01+.98*uv.getY(k))/2);
@@ -429,7 +429,6 @@ globalThis.buildAttic=function(T,scene,course){
     const num=mesh(face,enamel,world,false);
     num.position.set(x-w/2+3.16,.045,z+d/2-3.1);
     num.rotation.set(-PI/2,approach[id]+PI,0,'YXZ');
-    if(!id)continue;
     const station=group(world,x,.035,z),cp=course.checkpoints[id];
     station.rotation.y=cp.yaw;
     const lamps=[],across=Math.abs(sin(cp.yaw))>.5;
@@ -452,11 +451,13 @@ globalThis.buildAttic=function(T,scene,course){
       if(warning||i%2)box(warning?(i%2?gold:dark):cream,x+u*cos(yaw),y,z-u*sin(yaw),length/n+.015,.048,.58,yaw);
     }
   }
+  // Single stencil with a mitred centre, shared by the road and ferry.
+  const mark=new T.Shape();
+  mark.moveTo(-1.5,.22);mark.lineTo(0,-.78);mark.lineTo(1.5,.22);
+  mark.lineTo(1.5,.82);mark.lineTo(0,-.18);mark.lineTo(-1.5,.82);mark.closePath();
+  const stencil=new T.ShapeGeometry(mark).rotateX(-PI/2);
   function arrow(x,y,z,yaw,color,size=1,pitch=0){
-    for(const s of [-1,1]){
-      const u=s*.71*size;
-      box(color,x+u*cos(yaw),y,z-u*sin(yaw),1.85*size,.055,.4*size,yaw+s*.62,0,-s*pitch);
-    }
+    part(stencil,flat,color,x,y,z,size,1,size,yaw,-pitch);
   }
   for(const p of course.checkpoints.slice(0,-1)){
     const dx=sin(p.yaw),dz=cos(p.yaw);
@@ -477,7 +478,7 @@ globalThis.buildAttic=function(T,scene,course){
   for(let i=0;i<4;i++)arrow(-8+3*i,.075,39,PI/2,0x04bba5,1.65);
   for(let i=0;i<3;i++){
     const x=4.2+i*2.32;
-    arrow(x,course.rampY(x)+.15,39,PI/2,0x00ac9a,1.53,(x-3)*.035);
+    arrow(x,course.rampY(x)+.065,39,PI/2,0x00ac9a,1.53,Math.atan((x-3)*2.7/64));
   }
   stripe(10.73,1.34,39,9,PI/2);
   stripe(29.35,.04,39,12.6,PI/2);
@@ -527,9 +528,9 @@ globalThis.buildAttic=function(T,scene,course){
     solid(weight,cylinder,steel,0,-pend.length+1.52,0,.84,.83,.84);
     const bob=group(weight,0,-pend.length,0);
     solid(bob,sphere,0xb02f1d,0,0,0,3.54,3.54,3.54);
-    solid(bob,cylinder,0x292d2d,0,0,0,3.57,.96,3.57);
+    solid(bob,cylinder,0x292d2d,0,0,0,3.64,.86,3.64);
     for(const side of [-1,1]){
-      solid(bob,cylinder,gold,0,side*.44,0,3.59,.12,3.59);
+      solid(bob,cylinder,gold,0,side*.46,0,3.64,.11,3.64);
       solid(bob,cylinder,steel,0,0,side*1.77,.57,.15,.57).rotation.x=PI/2;
     }
     return {weight,pendulumSignals,pend};
@@ -592,9 +593,8 @@ globalThis.buildAttic=function(T,scene,course){
     solid(drawer,cube,gold,0,.08,side*slide.zone,4.14,.05,.13);
   }
   berth.push(solid(drawer,cube,red,0,.08,-depth/2+.2,slide.width-.4,.06,.27,true));
-  for(const z of [-3.7,3.7])for(const s of [-1,1]){
-    solid(drawer,cube,teal,s*.7,.044,z,1.83,.052,.32).rotation.y=-s*.62;
-  }
+  for(const z of [-3.7,3.7])solid(drawer,stencil,teal,0,.054,z,1,1,1).rotation.y=PI;
+  for(const side of [-1,1])solid(drawer,cube,cream,side*.4,.074,0,.44,.03,1.64);
   // The actual rolling surface and the bubble move with the pivot.
   const t=course.tilt,level=group(world,t.x,t.pivot,t.z);
   solid(level,cube,0xffab0a,0,-.93,0,t.half*2,1.85,t.width);
@@ -612,9 +612,17 @@ globalThis.buildAttic=function(T,scene,course){
   }
   support(t.x,t.z);
   part(cylinder,flat,steel,t.x,-.52,t.z,1.14,6.12,1.14,0,PI/2);
-  for(const x of [35,40,50,56]){
-    solid(level,cube,0x493720,x-t.x,.025,0,.18,.04,1.1);
+  // Ruler ticks are printed on the moving level, clear of the pressure plate.
+  const ticks=new T.InstancedMesh(cube,new T.MeshLambertMaterial({color:0x654222}),36);
+  let tick=0;
+  for(const side of [-1,1])for(let i=-11;i<=11;i++){
+    if(Math.abs(i)<3)continue;
+    const length=i%5===0?.81:.38;
+    tmp.position.set(i,.015,side*(t.width/2-.28-length/2));
+    tmp.rotation.set(0,0,0);tmp.scale.set(.085,.025,length);tmp.updateMatrix();
+    ticks.setMatrixAt(tick++,tmp.matrix);
   }
+  level.add(ticks);
   // Rubber pressure plate and a striped arm on the high end of the level.
   solid(level,cube,0x243633,0,.025,0,2*t.zone,.055,t.width-.25);
   const plate=[];

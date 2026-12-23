@@ -72,7 +72,7 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
   font:700 12px/1.3 var(--mono);font-variant-numeric:tabular-nums
 }
 #positions>div { display:grid;grid-template-columns:6px minmax(4.5em,auto) 5ch 15px;align-items:center;gap:6px;padding:3px 7px }
-#positions i { width:6px;height:6px;border-radius:50% }
+#positions i { width:6px;height:6px;border-radius:50%;box-shadow:0 0 0 1px #ffffff87 }
 #positions b { text-align:right }
 #positions .leading { color:#ffe160;background:#ffe16015 }
 #positions svg { width:14px;height:14px;fill:currentColor;stroke-width:1.2 }
@@ -80,7 +80,7 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
 #target svg { width:14px;height:14px;fill:currentColor;stroke-width:1.2 }
 .radar {
   position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));
-  width:184px;padding:5px;border:1px solid #ffffff36;border-radius:5px;background:#152020df
+  width:178px;padding:3px;border:1px solid #ffffff36;border-radius:5px;background:#152020df
 }
 .power-rack {
   position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));
@@ -146,18 +146,19 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
 #colors .swatch { display:grid;justify-items:center;align-content:center;width:100%;height:auto;min-width:0;aspect-ratio:1.08;border-radius:6px;border:1px solid #ffffff42;background:linear-gradient(165deg,#ffffff1e,#ffffff05),#151c1c;transition:background .18s,border-color .18s;overflow:hidden;padding:0 0 7px;font:600 clamp(12px,1.17vw,17px) var(--font) }
 .swatch canvas { width:100%;min-width:0 }
 #colors .swatch[aria-pressed=true] { border-color:var(--yellow);color:var(--yellow);background:linear-gradient(150deg,#ffda352b,#ffda3509),#1b201e;box-shadow:inset 0 0 0 1px var(--yellow) }
-#colors .swatch::after { content:'';position:absolute;inset:auto 0 0;background:var(--swatch);height:4px;border:0;border-radius:0 }
+#colors .swatch::after { content:none }
 #colors .swatch:hover { border-color:var(--yellow) }
 .selection .actions { display:grid;grid-template-columns:2.25fr 1fr;gap:10px }
 .selection .actions button { padding:0 6px;min-height:clamp(46px,7vh,65px);white-space:nowrap }
 .selection #start { font-size:clamp(14px,1.48vw,23px) }
 .exhibit { grid-area:1/2;position:relative;align-self:stretch;display:grid;place-items:center;isolation:isolate }
-#race-number { position:absolute;right:5%;top:0;font:700 min(38vw,54vh)/1 var(--font);letter-spacing:-.06em;color:#ffffff06;-webkit-text-stroke:2px #ffffff38;z-index:-1;user-select:none }
 .exhibit::before { content:'';position:absolute;width:100%;height:28%;top:calc(50% + min(6.7vw,9vh) - 12%);background:radial-gradient(ellipse,#000 5%,#000b 33%,transparent 68%);z-index:-1 }
 #preview { width:100%;height:100%;position:absolute;inset:0;cursor:grab;touch-action:none;filter:drop-shadow(0 16px 9px #080c0f55) }
 #preview:active { cursor:grabbing;transform:none }
 .spin-control { position:absolute;bottom:2%;display:flex;align-items:center;gap:16px;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#f4f4ed }
-.spin-control button { border-radius:50%;border:1px solid #ffffff5e;background:#121c1d9e;width:39px;height:39px;font:400 27px/1 Arial;padding:0 0 4px }
+.spin-control button { border-radius:50%;border:1px solid #ffffff5e;background:#121c1d9e;width:39px;height:39px;display:grid;place-items:center;padding:0 }
+.spin-control svg {width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.exhibit::after {content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,#9fb5ac26,transparent 65%);z-index:-2}
 .spin-control button:hover { color:var(--yellow);border-color:currentColor }
 .no-preview .exhibit,.no-preview .swatch canvas { visibility:hidden }
 @media(max-width:980px) and (orientation:landscape){
@@ -172,7 +173,6 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
  .exhibit { grid-area:1/1 }
  .selection { grid-area:2/1;width:100%;max-width:560px;justify-self:center }
  #truck-name { font-size:clamp(40px,7.2vh,86px);margin:.65vh 0 }
- #race-number { font-size:min(51vw,30vh);right:10% }
  .exhibit::before { top:calc(50% + 10vw - 12%) }
  .spin-control { bottom:0;font-size:10px;gap:10px }
  .spin-control button { width:32px;height:32px;font-size:22px }
@@ -258,7 +258,7 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
 }
 #menu:not(.choosing) .eyebrow {color:var(--yellow)}
 #level-step .level-picker {display:grid;grid-template-columns:1fr;gap:7px;margin-bottom:14px}
-#level-step .level-picker button {background:#14201fee}
+#level-step .level-picker button {background:#14201fee;border-color:#c4dfd038}
 #level-step .level-picker button:hover {border-color:var(--yellow)}
 #level-step .level-picker [aria-pressed=true] svg {color:var(--yellow)}
 /* One row per arena keeps mode and duration aligned on small screens. */
@@ -266,8 +266,8 @@ body:not([data-mode=menu]) .header-end { margin-left:auto }
 #level-step .level-picker svg {display:block;width:23px;height:23px;color:#b1bfba}
 #level-step .level-picker span {display:flex;align-items:center;justify-content:space-between;flex:1;gap:6px}
 #level-step .level-picker small {margin:0;color:#cbd5d2}
-#level-step .level-picker [aria-pressed=true] small {color:#ffeb98}
-#level-step .level-picker [aria-pressed=true] {box-shadow:inset 3px 0 var(--yellow);background:#333625f7}
+#level-step .level-picker svg {stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75;flex:none}
+#level-step .level-picker [aria-pressed=true] {box-shadow:none;border-color:var(--yellow);background:#242d28f7}
 @media (orientation:portrait){
   body[data-course=pool] #home-art {background-position:center,center,87% top}
 }
@@ -508,3 +508,5 @@ body[data-course=attic] #positions progress::-moz-progress-bar {background:var(-
  body[data-course=attic] #positions[data-timer]:not([data-timer=""]) strong {font-size:18px}
 }
 body[data-course=attic] .charges i:not(:first-child) {display:none}
+
+body[data-course=attic] .power-button[data-charge="0"] {display:none}

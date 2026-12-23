@@ -140,7 +140,7 @@
       const seam=(x<5||x>w-5||y<3||y>h-4)?-25:0;
       const stitch=((x===7||x===w-8)&&((y>>2)%2)|| (y===5||y===h-6)&&((x>>2)%2))?15:0;
       const weave=(x%2===0?2:-2)+(y%3===0?2:-1)+seam+stitch;
-      const c=stripe?[22,23,21]:[255,195,23],k=4*(y*w+x);for(let n=0;n<3;n++)pixels[k+n]=Math.max(0,Math.min(255,c[n]+weave));pixels[k+3]=255;
+      const c=(stripe||x<10||x>w-11||y<7||y>h-8)?[22,23,21]:[255,195,23],k=4*(y*w+x);for(let n=0;n<3;n++)pixels[k+n]=Math.max(0,Math.min(255,c[n]+weave));pixels[k+3]=255;
     }
     const tx=new T.DataTexture(pixels,w,h,T.RGBAFormat);tx.generateMipmaps=true;tx.minFilter=T.LinearMipmapLinearFilter;tx.magFilter=T.LinearFilter;tx.needsUpdate=true;
     if('colorSpace' in tx&&T.SRGBColorSpace)tx.colorSpace=T.SRGBColorSpace;else if(T.sRGBEncoding)tx.encoding=T.sRGBEncoding;

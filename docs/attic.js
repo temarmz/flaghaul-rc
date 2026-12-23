@@ -36,7 +36,7 @@
     const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
     cells.push({edges,type,minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)});
   }
-  function road(width,path,type='wood'){
+  function road(stage,width,path,type='wood'){
     const points=[path[0]];
     for(let i=1;i<path.length-1;i++){
       const b=path[i],prev=path[i-1],next=path[i+1];
@@ -73,7 +73,7 @@
       const [a,b]=sections[i-1],[c,d]=sections[i];
       cell([a,b,c],type);cell([b,d,c],type);
     }
-    roads.push({width,points,sections,type});
+    roads.push({stage,width,points,sections,type});
   }
   function pad(id,w,d){
     const {x,z}=checkpoints[id],a=w/2,b=d/2;
@@ -82,23 +82,23 @@
   }
   pad(0,16,13); pad(1,16,14); pad(2,17,16); pad(3,19,17);
   pad(4,17,16); pad(5,32,20); pad(6,23,16); pad(7,16,16); pad(8,14,14);
-  road(12,[[-72,46],[-72,31],[-59,19],[-59,10]]);
-  road(8,[[-59,-2],[-59,-12],[-80,-12],[-80,-20]]);
-  road(4.5,[[-80,-20],[-80,-32]],'beam');
-  road(8,[[-80,-32],[-80,-40],[-67,-40]]);
-  road(9,[[-51,-40],[-38,-40]]);
-  road(11,[[-31.5,-40],[-22,-40]]);
-  road(8,[[-13,-32],[-13,-16],[-35,-16],[-35,11],[-22,11],[-22,32]]);
-  road(9,[[-14,39],[3,39]]);
-  road(9,Array.from({length:13},(_,i)=>[3+8*i/12,39]),'ramp');
-  road(13,[[29,39],[34,39]]);
-  road(sprint.width,[[sprint.x,sprint.lip],[sprint.x,sprint.end]],'bridge');
-  road(6.2,[[49,12],[49,4],[80,4],[80,-20],[62,-20]],'sprint');
-  road(5,[[41,-20],[35,-20]]);
-  road(5.3,[[28,-20],[13,-20],[13,-28]]);
-  road(slider.width,[[slider.x,slider.near],[slider.x,slider.far]],'slider');
-  road(tilt.width,[[tilt.x-tilt.half,tilt.z],[tilt.x+tilt.half,tilt.z]],'balance');
-  road(3.35,[[57,-48],[60,-48],[66,-55],[70,-55],[76,-48],[77.4,-48]],'snake');
+  road(0,12,[[-72,46],[-72,31],[-59,19],[-59,10]]);
+  road(1,8,[[-59,-2],[-59,-12],[-80,-12],[-80,-20]]);
+  road(1,4.5,[[-80,-20],[-80,-32]],'beam');
+  road(1,8,[[-80,-32],[-80,-40],[-67,-40]]);
+  road(2,9,[[-51,-40],[-38,-40]]);
+  road(2,11,[[-31.5,-40],[-22,-40]]);
+  road(3,8,[[-13,-32],[-13,-16],[-35,-16],[-35,11],[-22,11],[-22,32]]);
+  road(4,9,[[-14,39],[3,39]]);
+  road(4,9,Array.from({length:13},(_,i)=>[3+8*i/12,39]),'ramp');
+  road(4,13,[[29,39],[34,39]]);
+  road(5,sprint.width,[[sprint.x,sprint.lip],[sprint.x,sprint.end]],'bridge');
+  road(5,6.2,[[49,12],[49,4],[80,4],[80,-20],[62,-20]],'sprint');
+  road(6,5,[[41,-20],[35,-20]]);
+  road(6,5.3,[[28,-20],[13,-20],[13,-28]]);
+  road(6,slider.width,[[slider.x,slider.near],[slider.x,slider.far]],'slider');
+  road(7,tilt.width,[[tilt.x-tilt.half,tilt.z],[tilt.x+tilt.half,tilt.z]],'balance');
+  road(7,3.35,[[57,-48],[60,-48],[66,-55],[70,-55],[76,-48],[77.4,-48]],'snake');
   const rampY=x=>1.35*clamp((x-3)/8,0,1)**2;
   const jumps=[{x:-38,z:-40,dir:1},{x:35,z:-20,dir:-1}];
   function createCourse(){
