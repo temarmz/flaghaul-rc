@@ -24,7 +24,12 @@
       s.lineTo(.47,y+.12);s.lineTo(0,y+.43);s.lineTo(-.47,y+.12);s.closePath();
       return s;
     });
-    const boost=batch('Turbo chevrons',stamp(arrows),enamel(cyan));
+    // On the maze, a lightning bolt cannot be mistaken for a direction sign.
+    const flash=new T.Shape();
+    flash.moveTo(-.06,.54);flash.lineTo(.37,.54);flash.lineTo(.1,.11);
+    flash.lineTo(.42,.11);flash.lineTo(-.32,-.59);flash.lineTo(-.1,-.05);
+    flash.lineTo(-.43,-.05);flash.closePath();
+    const boost=batch('Turbo emblem',stamp(arena.solo?flash:arrows),enamel(cyan));
     const barrel=new T.Shape();
     barrel.moveTo(-.27,.02);barrel.lineTo(.3,.47);barrel.lineTo(.49,.22);
     barrel.lineTo(-.08,-.18);barrel.closePath();

@@ -267,7 +267,7 @@ globalThis.buildAttic=function(T,scene,course){
     beam(x,y,z,.72,22,1.2);beam(x,y,z,22,.72,1.2);
   }
   // Suspended balsa monoplane with cream racing bands, spats and wire rigging.
-  const plane=group(world,34,15,-52);plane.rotation.set(.04,-.65,-.11);plane.updateMatrix();
+  const plane=group(world,17,18,-54);plane.rotation.set(.04,-.65,-.11);plane.updateMatrix();
   // Bake all fixed fittings into the same opaque batches as the workshop.
   const airframe=(geo,color,x,y,z,w,h,d,pitch=0,roll=0)=>
     part(geo,flat,color,x,y,z,w,h,d,0,pitch,roll,plane.matrix);
@@ -346,21 +346,25 @@ globalThis.buildAttic=function(T,scene,course){
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(faces);g.computeVertexNormals();
     return mesh(g,mat);
   }
-  function support(x,z){
-    beam(x,-13.1,z,1.88,25.8,1.88);
-    box(teal,x,-.92,z,3.8,.66,3.8);
+  function support(x,z,y=0){
+    beam(x,y/2-13.1,z,1.88,25.8+y,1.88);
+    box(teal,x,y-.92,z,3.8,.66,3.8);
     for(const side of [-1,1]){
-      box(teal,x+side*1.54,-2.35,z,.51,4.3,.33,0,0,-side*.54);
-      for(const v of [-1,1])part(cylinder,flat,steel,x+side*1.01,-3.3,z+v*.45,.35,.19,.35,0,0,PI/2);
+      box(teal,x+side*1.54,y-2.35,z,.51,4.3,.33,0,0,-side*.54);
+      for(const v of [-1,1])part(cylinder,flat,steel,x+side*1.01,y-3.3,z+v*.45,.35,.19,.35,0,0,PI/2);
     }
   }
   // Narrow strips share each edge's turn radius with the plywood. Painted lips
   // are flush with the road, so a player can still drive off either side.
   const tape=new T.MeshStandardMaterial({roughness:.71,side:T.DoubleSide});
   const timedTape=tape.clone();tape.color.setHex(0x1f6c68);timedTape.color.setHex(0xf4a41b);
+  const coil=course.spiral;
   for(const [i,r] of course.roads.entries()){
     if(['balance','slider','bridge'].includes(r.type))continue;
-    const sections=r.sections.map(pair=>pair.map(([x,z])=>[x,r.type==='ramp'?course.rampY(x):-.001*i,z]));
+    const sections=r.sections.map((pair,k)=>{
+      const height=r.levels[k]||-.0004*i;
+      return pair.map(([x,z])=>[x,height,z]);
+    });
     ribbon(sections,ply,14);
     const outline=sections.map(p=>p[0]).concat(sections.map(p=>p[1]).reverse(),[sections[0][0]]);
     ribbon(outline.map(([x,y,z])=>[[x,y,z],[x,y-.62,z]]),edge,5);
@@ -387,62 +391,46 @@ globalThis.buildAttic=function(T,scene,course){
       }
       length+=segment;
     }
-    if(r.type==='beam')support(-80,-26);
-    if(r.type!=='ramp')for(const [x,z] of r.points.filter((_,k)=>k%13===7))support(x,z);
+    if(r.type==='beam')support(-80,-26,1.3);
+    if(!['ramp','spiral','summit'].includes(r.type))for(let k=7;k<r.points.length;k+=13)support(...r.points[k],r.levels[k]);
   }
-  // Painted corner numbers face the direction of approach. Keep their edges
-  // inside the pad and leave an uninterrupted line for the wheels.
-  const padNumbers=paint(1024,512,(c,w,h)=>{
-    for(let i=0;i<8;i++){
-      const x=i%4*256,y=Math.floor(i/4)*256;
-      c.fillStyle='#153e3d';c.fillRect(x,y,256,256);
-      c.fillStyle='#dfb673';c.fillRect(x+12,y+12,232,232);
-      c.fillStyle='#153e3d';c.fillRect(x+18,y+18,220,220);
-      c.fillStyle='#fff0c8';c.font='900 148px Arial, sans-serif';c.textAlign='center';
-      c.fillText('0'+i,x+128,y+180);
-      for(let j=0;j<3;j++)c.fillRect(x+71+41*j,y+199,30,7);
-    }
-  });
-  const enamel=new T.MeshStandardMaterial({map:padNumbers,roughness:.62});
-  const approach=[PI,PI,PI/2,PI/2,0,PI/2,-PI/2,PI];
-  const stations=[];
+  // A cable spool supports the helix. Radial saddles are suspended from
+  // the hub, so no support pier ever crosses the lower lane.
+  const hub=new T.CylinderGeometry(.5,.5,1,40);
+  part(hub,timber,0xffffff,coil.x,-4.5,coil.z,4.35,43,4.35);
+  for(const y of [-3,17.1]){
+    part(hub,flat,teal,coil.x,y,coil.z,6.1,.5,6.1);
+    part(hub,flat,brass,coil.x,y+.32,coil.z,5.75,.16,5.75);
+    for(let i=0;i<8;i++)bolt(coil.x+2.55*sin(i*PI/4),y+.41,coil.z+2.55*cos(i*PI/4));
+  }
+  for(let i=0;i<=18;i++){
+    const a=coil.arc*i/18,y=course.spiralY(a);
+    const x=coil.x+6.8*sin(a),z=coil.z-6.8*cos(a);
+    part(hub,flat,teal,coil.x,y-1.08,coil.z,4.75,.72,4.75);
+    box(teal,x,y-.94,z,.65,.66,9.3,-a);
+    box(brass,x,y-1.32,z,.67,.12,9.3,-a);
+    box(dark,coil.x+11.25*sin(a),y-.84,coil.z-11.25*cos(a),.92,.48,.54,-a);
+  }
+  for(let i=0;i<3;i++){
+    part(hub,flat,i===1?gold:dark,coil.x,17.6+i*.24,coil.z,2.4,.24,2.4);
+  }
+  // A shallow cantilever keeps the chase camera clear on the lower turn.
+  for(const z of [-34.4,-31.6])box(teal,61.8,coil.rise-.84,z,17,.42,.4);
   for(const p of course.pads){
-    const {x,z,w,d,id}=p;
-    const wood=mesh(cube,ply);wood.position.set(x,-.34,z);wood.scale.set(w,.7,d);
+    const {x,z,w,d,y}=p;
+    const wood=mesh(cube,ply);wood.position.set(x,y-.34,z);wood.scale.set(w,.7,d);
     for(const a of [-1,1]){
-      box(0xb27645,x+a*w/2,-.33,z,.03,.64,d);
-      box(0xb27645,x,-.33,z+a*d/2,w,.64,.03);
+      box(0xb27645,x+a*w/2,y-.33,z,.03,.64,d);
+      box(0xb27645,x,y-.33,z+a*d/2,w,.64,.03);
       for(const b of [-1,1]){
         const u=x+a*(w/2-.65),v=z+b*(d/2-.65);
-        box(teal,u,.025,v,1.31,.04,1.31);
-        box(dark,u,-.3,z+b*d/2,1.31,.69,.095);
-        box(dark,x+a*w/2,-.3,v,.095,.69,1.31);
-        bolt(u,.05,v,.45);
-        support(x+a*(w/2-2.2),z+b*(d/2-2.2));
+        box(teal,u,y+.025,v,1.31,.04,1.31);
+        box(dark,u,y-.3,z+b*d/2,1.31,.69,.095);
+        box(dark,x+a*w/2,y-.3,v,.095,.69,1.31);
+        bolt(u,y+.05,v,.45);
+        support(x+a*(w/2-2.2),z+b*(d/2-2.2),y);
       }
     }
-    if(!id||id===8)continue;
-    const face=new T.PlaneGeometry(3.12,3.12),uv=face.attributes.uv;
-    for(let k=0;k<4;k++){
-      uv.setXY(k,(id%4+.01+.98*uv.getX(k))/4,(1-Math.floor(id/4)+.01+.98*uv.getY(k))/2);
-    }
-    const num=mesh(face,enamel,world,false);
-    num.position.set(x-w/2+3.16,.045,z+d/2-3.1);
-    num.rotation.set(-PI/2,approach[id]+PI,0,'YXZ');
-    const station=group(world,x,.035,z),cp=course.checkpoints[id];
-    station.rotation.y=cp.yaw;
-    const lamps=[],across=Math.abs(sin(cp.yaw))>.5;
-    for(const sign of [-1,1]){
-      const offset=sign*((across?d:w)/2-.86);
-      const back=-(across?w:d)/2+.86;
-      solid(station,cylinder,dark,offset,.21,back,1.13,.42,1.13);
-      lamps.push(solid(station,cylinder,mint,offset,.83,back,.78,.85,.78,true));
-      lamps.push(solid(station,sphere,mint,offset,1.19,back,.78,.68,.78,true));
-      solid(station,cylinder,dark,offset,.6,back,.87,.13,.87);
-    }
-    box(0x22544c,x,.04,z,9.6,.056,1.28,cp.yaw);
-    lamps.push(solid(station,cube,mint,0,.042,0,9,.05,.79,true));
-    stations.push({id,lamps});
   }
   function stripe(x,y,z,length,yaw,warning=true){
     const n=Math.ceil(length/.64);
@@ -451,62 +439,38 @@ globalThis.buildAttic=function(T,scene,course){
       if(warning||i%2)box(warning?(i%2?gold:dark):cream,x+u*cos(yaw),y,z-u*sin(yaw),length/n+.015,.048,.58,yaw);
     }
   }
-  // Single stencil with a mitred centre, shared by the road and ferry.
-  const mark=new T.Shape();
-  mark.moveTo(-1.5,.22);mark.lineTo(0,-.78);mark.lineTo(1.5,.22);
-  mark.lineTo(1.5,.82);mark.lineTo(0,-.18);mark.lineTo(-1.5,.82);mark.closePath();
-  const stencil=new T.ShapeGeometry(mark).rotateX(-PI/2);
-  function arrow(x,y,z,yaw,color,size=1,pitch=0){
-    part(stencil,flat,color,x,y,z,size,1,size,yaw,-pitch);
-  }
-  for(const p of course.checkpoints.slice(0,-1)){
-    const dx=sin(p.yaw),dz=cos(p.yaw);
-    arrow(p.x+dx*3.4,.085,p.z+dz*3.4,p.yaw,teal,1.25);
-  }
-  const routeMarks=[[-72,35,PI],[-64,24,2.4],[-59,-6,PI],[-69,-12,-PI/2],[-80,-25,PI],[-72,-40,PI/2],
-    [-24,-16,-PI/2],[-35,4,0],[49,9,PI],[60,4,PI/2],[70,4,PI/2],
-    [80,-7,PI],[71,-20,-PI/2],[44,-20,-PI/2],[21,-20,-PI/2],[63,-51.5,2.28],[73,-51.5,.86]];
-  for(const [x,z,yaw] of routeMarks)arrow(x,.046,z,yaw,teal,z< -48?.72:.92);
   for(const j of course.jumps){
     const width=j.dir===1?6:5;
     stripe(j.x-j.dir*.34,.03,j.z,width,PI/2);
     box(dark,j.x-j.dir*2.7,.025,j.z,1.18,.042,width-.05,0);
     stripe(j.x-j.dir*2.7,.075,j.z,width,PI/2,false);
-    arrow(j.x-j.dir*5,.07,j.z,j.dir*PI/2,teal,1.12);
     for(const s of [-1,1])led(0xffcd39,j.x+j.dir*7.55,.1,j.z+(j.dir===1?2.86:2.28)*s,.48,.25,.48);
   }
-  for(let i=0;i<4;i++)arrow(-8+3*i,.075,39,PI/2,0x04bba5,1.65);
-  for(let i=0;i<3;i++){
-    const x=4.2+i*2.32;
-    arrow(x,course.rampY(x)+.065,39,PI/2,0x00ac9a,1.53,Math.atan((x-3)*2.7/64));
+  // The turquoise paint marks the useful boost interval. Mount every
+  // plate tangent to the ramp instead of floating above the curve.
+  const launch=course.launch;
+  function paintRamp(x,color,w,d){
+    const slope=2*launch.rise*(x-launch.start)/(launch.lip-launch.start)**2;
+    box(color,x,course.rampY(x)+.041,launch.z,w,.055,d,0,0,Math.atan(slope));
   }
-  stripe(10.73,1.34,39,9,PI/2);
-  stripe(29.35,.04,39,12.6,PI/2);
+  for(let k=0;k<8;k++)paintRamp(-13.5+k,k===0||k===7?0x59e4c2:teal,.99,7.55);
+  paintRamp(launch.lip-.22,cream,.45,8);
+  stripe(launch.landing+.36,.044,launch.z,10.8,PI/2);
   for(const sign of [-1,1]){
-    led(mint,29.3,.52,39+sign*5,.47,1.35,.47);
-    for(const x of [4,7,10])box(teal,x,-.54,39+sign*3.7,.6,1+2*course.rampY(x),.54);
-  }
-  // Mechanical direction signs at the outside of the sharper corners.
-  function chevron(x,z,yaw,right){
-    const sign=right?1:-1;
-    const place=(u,v)=>[x+cos(yaw)*u+sin(yaw)*v,z-sin(yaw)*u+cos(yaw)*v];
-    box(0x273432,x,1.14,z,5.1,1.52,.23,yaw);
-    for(const s of [-1,1]){
-      const [a,b]=place(1.93*s,0);
-      box(teal,a,-.8,b,.32,3.44,.32,yaw);
-      box(steel,a,-.03,b,.54,.24,.55,yaw);
-      box(gold,x,1.14+s*.71,z,5.12,.11,.25,yaw);
+    const z=launch.z+sign*3.65;
+    for(const x of [-10,-6,-2,2.5]){
+      const h=course.rampY(x);
+      box(teal,x,h/2-1.45,z,.52,h+1.6,.59);
+      box(brass,x,h-.75,z,.64,.32,.7);
     }
-    for(const u of [-1.6,0,1.6])for(const s of [-1,1]){
-      const [a,b]=place(u,.144);
-      box(gold,a,1.14+.26*s,b,.91,.26,.055,yaw,0,-sign*s*.65);
+    beam(-4,-2.51,z,15,.88,.79);
+    for(const x of [launch.lip,launch.landing]){
+      const y=x===launch.lip?launch.rise:0,d=x===launch.lip?4.12:5.5;
+      box(dark,x,y+.31,launch.z+sign*d,.39,1.6,.43);
+      led(x===launch.lip?gold:mint,x,y+1.14,launch.z+sign*d,.4,.72,.44);
     }
   }
-  chevron(-59,-16.3,0,false);chevron(-84.3,-12,PI/2,true);chevron(-80,-44.3,0,true);
-  chevron(-13,-11.6,PI,true);chevron(-39.25,-16,PI/2,false);chevron(-35,15.2,PI,false);
-  chevron(-17.7,11,-PI/2,true);
-  chevron(49,-.4,0,true);chevron(84.3,4,-PI/2,false);chevron(80,-24.3,0,false);
-  chevron(9.25,-20,PI/2,true);
+  support(-4,launch.z,-2.28);
   // Suspended shop weight. The rigid rod, bob and collision centre all use
   // the same radius and angle. Signals flash on the safe side of the stop line.
   const weights=course.weights.map(pend=>{
@@ -515,15 +479,17 @@ globalThis.buildAttic=function(T,scene,course){
     for(const side of [-1,1]){
       box(teal,pend.x+side*9.7,-6,pend.z,.64,38,.68);
       box(gold,pend.x+side*9.7,12.9,pend.z,1.08,1.1,1.21);
-      const x=pend.x+side*4.32,z=pend.z-6.5;
+      if(!pend.line)continue;
+      const x=pend.x+side*3.99,z=pend.z-6.5;
       box(dark,x,-.1,z,.7,2.4,.74);
       pendulumSignals.push(solid(world,sphere,red,x,1.18,z,.78,.78,.78,true));
     }
     box(teal,pend.x,pend.axle,pend.z,20.4,.75,1);
     part(cylinder,flat,brass,pend.x,pend.axle,pend.z,1.53,1.42,1.53,0,PI/2);
-    stripe(pend.x,.06,pend.z-6.5,7.8,0);
-    // Repeat the lamps in the road where a narrow chase camera cuts off the posts.
-    pendulumSignals.push(solid(world,cube,red,pend.x,.074,pend.z-6.04,7.36,.06,.24,true));
+    if(pend.line){
+      stripe(pend.x,.06,pend.z-6.5,7.52,0);
+      pendulumSignals.push(solid(world,cube,red,pend.x,.074,pend.z-6.04,7.36,.06,.24,true));
+    }
     solid(weight,cylinder,dark,0,-pend.length/2,0,.24,pend.length,.24);
     solid(weight,cylinder,steel,0,-pend.length+1.52,0,.84,.83,.84);
     const bob=group(weight,0,-pend.length,0);
@@ -593,7 +559,6 @@ globalThis.buildAttic=function(T,scene,course){
     solid(drawer,cube,gold,0,.08,side*slide.zone,4.14,.05,.13);
   }
   berth.push(solid(drawer,cube,red,0,.08,-depth/2+.2,slide.width-.4,.06,.27,true));
-  for(const z of [-3.7,3.7])solid(drawer,stencil,teal,0,.054,z,1,1,1).rotation.y=PI;
   for(const side of [-1,1])solid(drawer,cube,cream,side*.4,.074,0,.44,.03,1.64);
   // The actual rolling surface and the bubble move with the pivot.
   const t=course.tilt,level=group(world,t.x,t.pivot,t.z);
@@ -635,13 +600,18 @@ globalThis.buildAttic=function(T,scene,course){
   for(let i=0;i<8;i++)balanceBars.push(solid(level,cube,gold,(i-3.5)*.37,.065,0,.26,.055,2.25,true));
   const arm=group(level,t.gate-t.x,1.1,-1.86);
   for(let i=0;i<8;i++)solid(arm,cube,i%2?cream:red,0,0,(i+.5)*.465,.31,.52,.465);
-  for(let i=0;i<10;i++)for(let j=0;j<2;j++)box((i+j)%2?dark:cream,78+j,.046,t.z+i-4.5,1,.04,1);
+  const podium=course.pads.at(-1);
+  for(let i=0;i<10;i++)for(let j=0;j<2;j++){
+    box((i+j)%2?dark:cream,podium.x+6.5-j,podium.y+.046,podium.z+i-4.5,1,.04,1);
+  }
   for(const sign of [-1,1]){
-    box(teal,89,2.1,t.z+sign*5,.62,4.2,.62);
-    led(gold,89,4.36,t.z+sign*5,.7,.4,.7);
+    const x=podium.x-5.8,z=podium.z+sign*4.2;
+    box(teal,x,podium.y+2.1,z,.62,4.2,.62);
+    box(brass,x,podium.y+4.12,z,.81,.38,.81);
+    led(gold,x,podium.y+4.62,z,.61,.64,.61);
   }
   const finish=mesh(new T.TorusGeometry(4.4,.16,8,64),new T.MeshBasicMaterial({color:gold}));
-  finish.rotation.x=PI/2;finish.position.set(84,.08,-48);
+  finish.rotation.x=PI/2;finish.position.set(podium.x,podium.y+.08,podium.z);
   for(const [mat,geometries] of batches)for(const [g,items] of geometries){
     const batch=new T.InstancedMesh(g,mat,items.length);
     items.forEach(([matrix,col],i)=>{batch.setMatrixAt(i,matrix);batch.setColorAt(i,col);});
@@ -664,18 +634,14 @@ globalThis.buildAttic=function(T,scene,course){
     });
     weights.forEach(({weight,pendulumSignals,pend},i)=>{
       weight.rotation.z=Math.asin(run.swings[i]/pend.length);
-      weight.visible=aerial||run.checkpoint!==3||Math.abs(driver.x-pend.x)>8||driver.z<pend.z+1||driver.z>pend.z+14;
-      for(const light of pendulumSignals)light.material.color.setHex((run.signals&(1<<i))?mint:stopRed);
+      weight.visible=!(run.passed&(1<<i));
+      for(const light of pendulumSignals)light.material.color.setHex(!weight.visible?0x394845:(run.signals&(1<<i))?mint:stopRed);
     });
     drawer.position.x=slide.x+run.slide;
     for(const light of slideLamps)light.material.color.setHex(run.ferry==='boarding'?mint:stopRed);
     for(const lamp of berth)lamp.material.color.setHex(run.ferry==='docked'?mint:run.ferry==='moving'?gold:stopRed);
     for(const [i,lamp] of parking.entries())lamp.material.color.setHex(run.park*8>=i+1?mint:gold);
     for(const [i,lamp] of balanceBars.entries())lamp.material.color.setHex(run.balance*8>=i+1?mint:0x73684e);
-    for(const {id,lamps} of stations){
-      const active=id===run.checkpoint+1;
-      for(const lamp of lamps)lamp.material.color.setHex(active?mint:id<=run.checkpoint?gold:0x425453);
-    }
     const dt=run.time-run.brokenAt;
     chips.forEach((chip,i)=>{
       chip.visible=dt<1.22;
